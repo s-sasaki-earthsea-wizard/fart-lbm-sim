@@ -276,7 +276,8 @@ class JetSolver:
     @ti.func
     def _solid_fraction(self, x, y, half):
         """Fraction of a cell of the slit band that is covered by the moving walls."""
-        along = (x + 0.5 - self.x0) / (self.x1 - self.x0)
+        # The last column gets no extra opening, so that the slit closes completely.
+        along = (x - self.x0) / ti.max(1, self.x1 - 1 - self.x0)
         extra = self.tilt * (1.0 - along)
         center = ti.abs(y + 0.5 - 0.5 * self.ny)
         return ti.min(1.0, ti.max(0.0, center + 0.5 - half - extra))
