@@ -143,7 +143,8 @@ def add_hiss(x: np.ndarray, flow: np.ndarray, config: ApertureConfig) -> np.ndar
         return x
     noise = np.random.default_rng(config.seed + 1).standard_normal(len(x))
     noise *= np.interp(np.arange(len(x)) * OVERSAMPLING, np.arange(len(flow)), flow)
-    return x + noise * config.hiss * x.std() / noise.std()
+    level = noise.std()
+    return x + noise * config.hiss * x.std() / level if level > 0.0 else x
 
 
 def sound_level_db(derivative: np.ndarray, distance_m: float = 1.0) -> float:

@@ -63,14 +63,25 @@ def resample(x: np.ndarray, dt: float, config: AudioConfig) -> np.ndarray:
     return CubicSpline(np.arange(len(coarse)) / rate, smooth)(times)
 
 
-def condition(x: np.ndarray, config: AudioConfig) -> np.ndarray:
-    """Drop the start-up, remove the drift and fade both ends; units are kept."""
-    x = x[round(config.skip_ms * 1e-3 * config.sample_rate) :]
+def condition(x: np.ndarray, config: AudioConfig, flow: np.ndarray | None = None) -> np.ndarray:
+    """Drop the start-up, remove the drift and fade both ends; units are kept.
+
+    Args:
+        x: Signal at the audio rate.
+        config: Parameters of the audio.
+        flow: Flow at the same samples, for the hiss that replaces the treble; None
+            keeps the treble.
+    """
+    skip = round(config.skip_ms * 1e-3 * config.sample_rate)
+    x = x[skip:]
     fade = round(config.fade_ms * 1e-3 * config.sample_rate)
     if len(x) < max(2 * fade, 16):
         raise ValueError("the signal is too short for skip_ms and fade_ms")
     sos = signal.butter(2, config.highpass_hz, "highpass", fs=config.sample_rate, output="sos")
     x = signal.sosfiltfilt(sos, x - x.mean())
+    if flow is not None:
+        # After the filter, as the level of the hiss follows that of the sound.
+        x = replace_treble(x, flow[skip:], config)
     if fade > 0:
         ramp = 0.5 - 0.5 * np.cos(np.pi * np.arange(fade) / fade)
         x[:fade] *= ramp
@@ -93,7 +104,8 @@ def replace_treble(x: np.ndarray, flow: np.ndarray, config: AudioConfig) -> np.n
     sos = signal.butter(4, config.treble_hz, "highpass", fs=config.sample_rate, output="sos")
     noise = np.random.default_rng(0).standard_normal(len(x)) * np.maximum(flow, 0.0)
     noise = signal.sosfiltfilt(sos, noise)
-    return x - signal.sosfiltfilt(sos, x) + noise * config.hiss * x.std() / noise.std()
+    base, level = x - signal.sosfiltfilt(sos, x), noise.std()
+    return base + noise * config.hiss * x.std() / level if level > 0.0 else base
 
 
 def write_wav(path, x: np.ndarray, config: AudioConfig) -> float:

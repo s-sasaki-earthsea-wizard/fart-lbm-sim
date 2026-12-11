@@ -21,7 +21,6 @@ from audio_synth import (
     AudioConfig,
     condition,
     flow_derivative,
-    replace_treble,
     resample,
     write_wav,
 )
@@ -149,7 +148,7 @@ def main() -> int:
     derivative = flow_derivative(signals["flow"], solver.dt)
     sound = resample(derivative, solver.dt, audio)
     flow = resample(signals["flow"], solver.dt, audio)
-    sound = condition(replace_treble(sound, flow, audio), audio)
+    sound = condition(resample(derivative, solver.dt, audio), audio, flow)
     full_scale = write_wav(out / "dqdt.wav", sound, audio)
     panels = [("Sound: flow derivative dQ/dt, per unit depth", "dQ/dt (m²/s²)", sound)]
     for (x, y), mic in zip(config["jet"].mics_mm, signals["mics"]):
