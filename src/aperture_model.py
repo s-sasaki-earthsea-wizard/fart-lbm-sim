@@ -102,8 +102,11 @@ def opening(config: ApertureConfig, t: np.ndarray) -> np.ndarray:
 def driving_pressure(config: ApertureConfig, t: np.ndarray) -> np.ndarray:
     """Return the pressure across the slit in Pa, with smooth ends."""
     end = config.duration_ms * 1e-3
-    up = np.clip(t / (config.attack_ms * 1e-3), 0.0, 1.0)
-    down = np.clip((end - t) / (config.release_ms * 1e-3), 0.0, 1.0)
+    up, down = np.ones_like(t), np.ones_like(t)
+    if config.attack_ms > 0.0:
+        up = np.clip(t / (config.attack_ms * 1e-3), 0.0, 1.0)
+    if config.release_ms > 0.0:
+        down = np.clip((end - t) / (config.release_ms * 1e-3), 0.0, 1.0)
     return config.pressure_pa * (0.5 - 0.5 * np.cos(np.pi * np.minimum(up, down)))
 
 
