@@ -8,7 +8,7 @@
 |---|---|---|
 | 0 | Docker + GPU の動作確認 | 完了（2026-12-11） |
 | 1 | 固定スリットの噴流、WAV / 動画のパイプライン | 完了（2026-12-11） |
-| 2 | 強制振動による音色テスト | 着手（LBM を使わない試聴まで） |
+| 2 | 強制振動による音色テスト | 完了（2026-12-11） |
 | 3 | 自励振動 FSI とパラメータ実験 | 未着手 |
 
 ## 使い方
@@ -23,21 +23,27 @@ docker compose build
 
 ```bash
 GIT_COMMIT=$(git describe --always --dirty) \
-  docker compose run --rm sim python3 scripts/run_experiment.py configs/m1_fixed_slit.yaml
+  docker compose run --rm sim python3 scripts/run_experiment.py configs/m2_short.yaml
 ```
 
-RTX 5080 で約 4 分かかり、`outputs/<name>/` に次のファイルができる。`GIT_COMMIT` は出力に版を記録するためのもので、省略できる。動画が要らなければ `--no-video` を付ける。
+| 設定 | 内容 | RTX 5080 での計算時間 |
+|---|---|---|
+| `m1_fixed_slit.yaml` | 固定スリット、0.5 秒 | 約 4 分（動画込み） |
+| `m2_short.yaml` | 不規則に開閉する壁、0.35 秒 | 約 4 分（動画込み） |
+| `m2_long.yaml` | 同じ種類の動き、0.8 秒 | 約 5 分（動画なし） |
+| `m2_regular.yaml` | 規則正しく開閉する壁、0.8 秒 | 約 5 分（動画なし） |
+
+`outputs/<name>/` に次のファイルができる。`GIT_COMMIT` は出力に版を記録するためのもので、省略できる。動画が要らなければ `--no-video` を付ける。
 
 | ファイル | 内容 |
 |---|---|
-| `mic.wav` | 仮想マイクの圧力から作った音 |
-| `dqdt.wav` | 出口の流量の時間変化 dQ/dt から作った音 |
-| `spectrogram.png` | 2 つの音の波形とスペクトログラム |
+| `dqdt.wav` | 音。出口の流量の時間変化 dQ/dt から作る |
+| `spectrogram.png` | 音と、診断用のマイクの圧力の、波形とスペクトログラム |
 | `jet.mp4` / `jet.png` | 渦度と圧力のスローモーション動画と、その最後のフレーム |
 | `signals.npz` | 毎ステップの流量（m²/s）とマイクの圧力（Pa） |
 | `meta.json` | 設定、版、流量係数などの記録 |
 
-WAV はファイルごとに音量を揃えているので、2 つの音の大きさは比べられない（換算値は `meta.json` の `wav_full_scale`）。
+WAV はファイルごとに音量を揃えているので、ファイルどうしの音の大きさは比べられない（換算値は `meta.json` の `wav_full_scale`）。
 
 ### 壁の動きの試聴（GPU 不要）
 
@@ -54,6 +60,7 @@ docker compose run --rm sim python3 scripts/try_aperture.py configs/aperture_tri
 ```bash
 docker compose run --rm sim python3 scripts/check_gpu.py  # GPU と環境
 docker compose run --rm sim python3 scripts/check_m1.py   # スリットの流量と音声変換
+docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
 ```
 
 コンテナは UID/GID 1000 で動く。異なる場合は `HOST_UID` / `HOST_GID` を環境変数で渡す。
@@ -95,6 +102,31 @@ docker compose run --rm sim python3 scripts/check_m1.py   # スリットの流�
 - **マイクの音は信用できない**: マイクは減速層の内側にあり、層の中の値は物理的に正しいとは限らない。渦の診断には使えるが、音としては `dqdt.wav` を使う（[ADR-0003](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0003-Audio-Sources)、[ADR-0004](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0004-Drag-Layer)）
 - **減速層は実在しない**: 溜まった渦を捨てるための数値処理である。3 次元で渦が壊れる現象の代わりにはならない
 - **おならには聞こえない**: 固定スリットには流れを断続させる弁が無い（[調査レポート](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/Flatus-Sound-Mechanism)）
+
+## M2 の結果
+
+スリットの壁を不規則に開閉させると、おならに聞こえる音になった。
+図は `configs/m2_short.yaml` をコミット 532cf6f で実行したもの（[meta.json](docs/m2/meta.json)）。
+
+![壁が開閉するスリットからの噴流（160 ms 時点）](docs/m2/jet.png)
+
+![音（dQ/dt）と、診断用のマイクの圧力](docs/m2/spectrogram.png)
+
+1 人が聴いた感想は次のとおり。
+
+| 壁の動き | 感想 |
+|---|---|
+| 不規則（周期 ±20%、開き ±30%）、音程が下がる | おならっぽい |
+| 規則正しい | ただの電子音のブザー |
+| 不規則、音の 4 kHz 以上をカット | ブザーに近づき、おならっぽさが減る |
+
+- **不規則さは、流れからは生まれない。** 壁を規則正しく動かすと、流量のピークのばらつきは周期ごとに 0.7% しかなかった。少なくとも今の条件（2 次元、粘性は空気の約 17 倍）では、壁の側に不規則さが要る
+- **壁の動きは計算の入力である。** おならに聞こえても、人体がそう動いている証拠にはならない
+
+### 既知の制約（M2）
+
+- **5 kHz 以上の音は、ほとんどが計算上の雑音である。** 壁が格子を越えるときに出る。固定スリットの噴流より 46 dB 大きく、84% が壁の動きに合わせて毎周期同じ形で出る。それでも、カットするとおならっぽさが減るので残している
+- **空洞の共鳴が残っている。** M1 と同じ 2.7 kHz の成分が、音の最大成分より約 25 dB 下にある
 
 ## 環境の選定理由
 

@@ -1,0 +1,85 @@
+{
+  "name": "m2_short",
+  "commit": "532cf6f",
+  "backend": "cuda",
+  "taichi": "1.7.4",
+  "duration_ms": 350.0,
+  "steps": 1663462,
+  "wall_time_s": 227.6,
+  "jet": {
+    "config": {
+      "dx_mm": 0.125,
+      "width_mm": 128.0,
+      "height_mm": 96.0,
+      "tau": 0.51,
+      "reservoir_mm": 32.0,
+      "slit_length_mm": 10,
+      "slit_opening_mm": 2,
+      "pressure_pa": 2800,
+      "ramp_ms": 2.0,
+      "wall_tilt_mm": 0.125,
+      "mics_mm": [
+        [
+          25.0,
+          30.0
+        ]
+      ],
+      "sponge_mm": 10.0,
+      "sponge_strength": 0.1,
+      "drag_mm": 40.0,
+      "drag_strength": 0.002,
+      "viscous_sponge_mm": 12.0,
+      "inlet_sponge_mm": 8.0,
+      "viscous_sponge_tau": 0.8
+    },
+    "grid": [
+      1024,
+      768
+    ],
+    "dt_s": 2.1040461705161294e-07,
+    "viscosity_ratio_to_air": 16.502595194336813,
+    "bernoulli_speed_m_s": 68.31300510639733,
+    "bernoulli_mach": 0.1991632801935782,
+    "reynolds": 551.9374724757656
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "lowpass_hz": 20000.0,
+    "highpass_hz": 20.0,
+    "skip_ms": 0,
+    "fade_ms": 5.0,
+    "peak": 0.9
+  },
+  "motion": {
+    "duration_ms": 350.0,
+    "frequency_hz": 110,
+    "glide_semitones": -8,
+    "open_quotient": 0.6,
+    "peak_position": 0.7,
+    "contact_softness": 1.0,
+    "max_opening_mm": 2,
+    "min_opening_mm": 0.0,
+    "period_jitter": 0.2,
+    "opening_jitter": 0.3,
+    "pressure_pa": 2800,
+    "attack_ms": 15.0,
+    "release_ms": 60.0,
+    "slit_length_mm": 10,
+    "depth_mm": 10.0,
+    "viscosity_ratio": 1.0,
+    "hiss": 0.0,
+    "seed": 0
+  },
+  "sound": {
+    "pulse_modulation": 1.021292165192383,
+    "periodicity": 0.5621509189315639,
+    "pitch_hz": 90.3954802259887,
+    "crest_factor": 6.395293431536548
+  },
+  "wav_full_scale": 236.32088759368224,
+  "peak_mach": 0.24893486043961466,
+  "discharge_coefficient": 0.27908991645519093,
+  "mic_rms_pa": [
+    38.29326088323742
+  ]
+}
