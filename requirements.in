@@ -1,0 +1,7 @@
+# Direct dependencies. Regenerate requirements.txt with:
+#   uv pip compile --python-version 3.11 requirements.in -o requirements.txt
+taichi
+numpy
+scipy
+matplotlib
+pyyaml
