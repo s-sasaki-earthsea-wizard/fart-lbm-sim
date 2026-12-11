@@ -1,0 +1,24 @@
+# Milestone 1: steady jet through a fixed slit.
+# The other parameters and their defaults are in JetConfig (src/lbm_solver.py),
+# AudioConfig (src/audio_synth.py) and VideoConfig (src/visualizer.py).
+name: m1_fixed_slit
+duration_ms: 500
+
+jet:
+  # ADR-0001 (viscosity and resolution)
+  tau: 0.51
+  dx_mm: 0.125
+  # ADR-0002 (slit length)
+  slit_length_mm: 10
+  # Not decided by an ADR
+  slit_opening_mm: 2
+  pressure_pa: 2800  # Bernoulli speed of 68 m/s, close to the Mach 0.2 limit
+  mics_mm: [[25, 30]]  # along and off the jet axis, from the slit exit
+
+audio:
+  skip_ms: 10
+
+video:
+  start_ms: 0
+  end_ms: 30
+  interval_ms: 0.05

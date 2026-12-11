@@ -1,0 +1,26 @@
+# Which wall motion sounds like a fart? Try it without the flow solver.
+# Each variant changes the base, which is ApertureConfig (src/aperture_model.py).
+# The base is borrowed from voice and brass; nothing here was measured on flatus.
+name: aperture_trial
+
+variants:
+  base: {}
+  # Shape of one cycle
+  slow_close: {peak_position: 0.5}
+  # Smooth motion that leaves a gap, so nothing stops the flow suddenly
+  never_closes: {min_opening_mm: 0.5, open_quotient: 1.0, contact_softness: 2}
+  long_open: {open_quotient: 0.9}
+  # Pitch and regularity
+  low: {frequency_hz: 77}
+  high: {frequency_hz: 300}
+  irregular: {frequency_hz: 110, period_jitter: 0.2, opening_jitter: 0.3}
+  rasp: {frequency_hz: 45, open_quotient: 0.35, period_jitter: 0.2, opening_jitter: 0.4}
+  falling: {frequency_hz: 180, glide_semitones: -8, period_jitter: 0.08, opening_jitter: 0.2}
+  # About the gas of one real event (median 90 mL); the others last longer for listening
+  short: {duration_ms: 250}
+  # Open questions of the ADRs
+  lbm_viscosity: {viscosity_ratio: 16.5}
+  opening_1mm: {max_opening_mm: 1.0}
+  pressure_6kpa: {pressure_pa: 6000}
+  # Jet noise; its level is a guess
+  hiss: {hiss: 0.07}

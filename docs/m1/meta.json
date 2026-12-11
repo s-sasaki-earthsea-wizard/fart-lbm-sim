@@ -1,0 +1,61 @@
+{
+  "name": "m1_fixed_slit",
+  "commit": "7bb340a",
+  "backend": "cuda",
+  "taichi": "1.7.4",
+  "duration_ms": 500.0,
+  "steps": 2376374,
+  "wall_time_s": 242.6,
+  "jet": {
+    "config": {
+      "dx_mm": 0.125,
+      "width_mm": 128.0,
+      "height_mm": 96.0,
+      "tau": 0.51,
+      "reservoir_mm": 32.0,
+      "slit_length_mm": 10,
+      "slit_opening_mm": 2,
+      "pressure_pa": 2800,
+      "ramp_ms": 2.0,
+      "mics_mm": [
+        [
+          25,
+          30
+        ]
+      ],
+      "sponge_mm": 10.0,
+      "sponge_strength": 0.1,
+      "drag_mm": 40.0,
+      "drag_strength": 0.002,
+      "viscous_sponge_mm": 12.0,
+      "inlet_sponge_mm": 8.0,
+      "viscous_sponge_tau": 0.8
+    },
+    "grid": [
+      1024,
+      768
+    ],
+    "dt_s": 2.1040461705161294e-07,
+    "viscosity_ratio_to_air": 16.502595194336813,
+    "bernoulli_speed_m_s": 68.31300510639733,
+    "bernoulli_mach": 0.1991632801935782,
+    "reynolds": 551.9374724757656
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "lowpass_hz": 20000.0,
+    "highpass_hz": 20.0,
+    "skip_ms": 10,
+    "fade_ms": 5.0,
+    "peak": 0.9
+  },
+  "wav_full_scale": {
+    "mic": 131.19491585985372,
+    "dqdt": 10.281382638722496
+  },
+  "peak_mach": 0.2602845148522595,
+  "discharge_coefficient": 0.7340195446312643,
+  "mic_rms_pa": [
+    26.04471441083984
+  ]
+}

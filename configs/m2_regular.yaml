@@ -1,0 +1,20 @@
+# Milestone 2: Perfectly regular motion: does the jet make the sound irregular by itself?
+name: m2_regular
+duration_ms: 800
+
+jet:
+  # ADR-0001, ADR-0002 and ADR-0005
+  tau: 0.51
+  dx_mm: 0.125
+  slit_length_mm: 10
+  pressure_pa: 2800
+
+# ApertureConfig (src/aperture_model.py)
+motion:
+  max_opening_mm: 2
+  frequency_hz: 110
+  period_jitter: 0
+  opening_jitter: 0
+
+audio:
+  skip_ms: 0

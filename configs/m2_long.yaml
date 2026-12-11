@@ -1,0 +1,22 @@
+# Milestone 2: The same kind of motion, longer (second listening test, 0:09).
+name: m2_long
+duration_ms: 800
+
+jet:
+  # ADR-0001, ADR-0002 and ADR-0005
+  tau: 0.51
+  dx_mm: 0.125
+  slit_length_mm: 10
+  pressure_pa: 2800
+
+# ApertureConfig (src/aperture_model.py)
+motion:
+  max_opening_mm: 2
+  frequency_hz: 110
+  glide_semitones: -8
+  period_jitter: 0.2
+  opening_jitter: 0.3
+
+audio:
+  skip_ms: 0
+  hiss: 0.09  # -21 dB, as loud as the numerical noise it replaces

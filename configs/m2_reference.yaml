@@ -1,0 +1,10 @@
+# The wall motions of milestone 2 in the quasi-steady model, with the viscosity of
+# the flow solver: what the solver adds is the difference from these.
+name: m2_reference
+
+base: {frequency_hz: 110, viscosity_ratio: 16.5}
+
+variants:
+  short: {duration_ms: 350, glide_semitones: -8, period_jitter: 0.2, opening_jitter: 0.3}
+  long: {duration_ms: 800, glide_semitones: -8, period_jitter: 0.2, opening_jitter: 0.3}
+  regular: {duration_ms: 800, period_jitter: 0, opening_jitter: 0}
