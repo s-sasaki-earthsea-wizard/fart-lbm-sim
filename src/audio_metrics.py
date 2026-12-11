@@ -32,7 +32,7 @@ def periodicity(x: np.ndarray, rate: int) -> tuple[float, float]:
     taper = autocorrelation(window) + 1e-6
     low, high = int(rate / 700), int(min(rate / 25, 0.6 * n))
     results = []
-    for start in range(0, len(x) - n, hop):
+    for start in range(0, len(x) - n + 1, hop):
         frame = x[start : start + n]
         r = autocorrelation((frame - frame.mean()) * window) / taper
         below = np.nonzero(r < 0.2)[0]  # skip the shoulder of the zero-lag peak
@@ -41,8 +41,9 @@ def periodicity(x: np.ndarray, rate: int) -> tuple[float, float]:
         strength, pitch = 0.0, np.nan
         if len(peaks):
             values = r[begin + peaks]
-            k = int(np.argmax(values > 0.88 * values.max()))
-            strength, pitch = min(values[k], 0.999), rate / (begin + peaks[k])
+            if values.max() > 0.0:
+                k = int(np.argmax(values > 0.88 * values.max()))
+                strength, pitch = min(values[k], 0.999), rate / (begin + peaks[k])
         results.append((frame.std(), strength, pitch))
     if not results:
         return float("nan"), float("nan")
