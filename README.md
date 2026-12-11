@@ -106,7 +106,7 @@ docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
 ## M2 の結果
 
 スリットの壁を不規則に開閉させると、おならに聞こえる音になった。
-図は `configs/m2_short.yaml` をコミット 04aeb02 で実行したもの（[meta.json](docs/m2/meta.json)）。
+図は `configs/m2_short.yaml` をコミット 47adef2 で実行したもの（[meta.json](docs/m2/meta.json)）。
 
 ![壁が開閉するスリットからの噴流（160 ms 時点）](docs/m2/jet.png)
 

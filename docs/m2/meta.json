@@ -1,11 +1,11 @@
 {
   "name": "m2_short",
-  "commit": "04aeb02",
+  "commit": "47adef2",
   "backend": "cuda",
   "taichi": "1.7.4",
   "duration_ms": 350.0,
   "steps": 1663462,
-  "wall_time_s": 131.1,
+  "wall_time_s": 148.5,
   "jet": {
     "config": {
       "dx_mm": 0.125,
@@ -67,21 +67,18 @@
     "attack_ms": 15.0,
     "release_ms": 60.0,
     "slit_length_mm": 10,
-    "depth_mm": 10.0,
-    "viscosity_ratio": 1.0,
-    "hiss": 0.0,
     "seed": 0
   },
   "sound": {
-    "pulse_modulation": 0.9347061201371264,
-    "periodicity": 0.5621831248367384,
+    "pulse_modulation": 0.9104110478808275,
+    "periodicity": 0.5594785384806558,
     "pitch_hz": 90.56603773584905,
-    "crest_factor": 5.537552813339582
+    "crest_factor": 5.578936912670017
   },
-  "wav_full_scale": 204.42316120827746,
-  "peak_mach": 0.24893486043961466,
-  "discharge_coefficient": 0.27908991645519093,
+  "wav_full_scale": 205.98464148523186,
+  "peak_mach": 0.2554422268899295,
+  "discharge_coefficient": 0.278985101201403,
   "mic_rms_pa": [
-    38.29326088323742
+    34.320569430731254
   ]
 }
