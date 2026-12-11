@@ -82,7 +82,9 @@ docker compose run --rm sim python3 scripts/check_m1.py   # スリットの流�
 ### 既知の制約
 
 - **空洞の共鳴が音に混ざる**: dQ/dt の 2.7 kHz の成分（最大成分より約 10 dB 低い）は、スリット上流の空洞（長さ 32 mm）の 1/4 波長共鳴である。空洞を 16 mm にすると 5.3 kHz に移ることを確かめた
-- **減速層は実在しない**: 3 次元では渦が自然に壊れるのを、粗く真似たものにすぎない
+- **マイクの音は信用できない**: マイクは減速層の内側にあり、層の中の値は物理的に正しいとは限らない。渦の診断には使えるが、音としては `dqdt.wav` を使う（[ADR-0003](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0003-Audio-Sources)、[ADR-0004](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0004-Drag-Layer)）
+- **減速層は実在しない**: 溜まった渦を捨てるための数値処理である。3 次元で渦が壊れる現象の代わりにはならない
+- **おならには聞こえない**: 固定スリットには流れを断続させる弁が無い（[調査レポート](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/Flatus-Sound-Mechanism)）
 
 ## 環境の選定理由
 
