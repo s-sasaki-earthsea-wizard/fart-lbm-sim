@@ -1,6 +1,6 @@
 """Run a jet experiment and write its audio, spectrogram and video.
 
-Usage: python3 scripts/run_experiment.py configs/m1_fixed_slit.yaml
+Usage: python3 scripts/run_experiment.py configs/m2_short.yaml
 """
 
 import argparse
@@ -15,13 +15,17 @@ import numpy as np
 import taichi as ti
 import yaml
 
+from aperture_model import ApertureConfig
+from audio_metrics import measure
 from audio_synth import AudioConfig, condition, flow_derivative, resample, write_wav
+from fsi_wall import WallMotion
 from lbm_solver import DivergedError, JetConfig, JetSolver
 from ti_runtime import init_taichi
 from visualizer import VideoConfig, VideoWriter, save_spectrogram
 
 CHECK_INTERVAL = 2000  # steps between divergence checks; each one reads from the GPU
-SECTIONS = {"name", "duration_ms", "jet", "audio", "video"}
+SECTIONS = {"name", "duration_ms", "jet", "motion", "audio", "video"}
+SOLVED = {"viscosity_ratio", "hiss"}  # parts of ApertureConfig that the flow solver replaces
 
 
 def load_config(path: Path) -> dict:
@@ -30,10 +34,25 @@ def load_config(path: Path) -> dict:
     unknown = set(raw) - SECTIONS
     if unknown:
         raise ValueError(f"unknown sections in {path}: {sorted(unknown)}")
+    duration = float(raw["duration_ms"])
+    jet = JetConfig(**raw.get("jet", {}))
+    motion = None
+    if "motion" in raw:
+        ignored = SOLVED & set(raw["motion"])
+        if ignored:
+            raise ValueError(f"the flow solver does not use {sorted(ignored)}")
+        motion = ApertureConfig(
+            duration_ms=duration,
+            pressure_pa=jet.pressure_pa,
+            slit_length_mm=jet.slit_length_mm,
+            **(raw["motion"] or {}),
+        )
+        jet.slit_opening_mm = motion.max_opening_mm
     return {
         "name": raw.get("name", path.stem),
-        "duration_ms": float(raw["duration_ms"]),
-        "jet": JetConfig(**raw.get("jet", {})),
+        "duration_ms": duration,
+        "jet": jet,
+        "motion": motion,
         "audio": AudioConfig(**raw.get("audio", {})),
         "video": VideoConfig(**raw.get("video", {})),
     }
@@ -90,7 +109,11 @@ def main() -> int:
     commit = os.environ.get("GIT_COMMIT") or "unknown"
 
     arch = init_taichi()
-    solver = JetSolver(config["jet"], config["duration_ms"])
+    motion: ApertureConfig | None = config["motion"]
+    walls = None
+    if motion is not None:
+        walls = lambda dt, steps: WallMotion.from_aperture(motion, dt, steps)  # noqa: E731
+    solver = JetSolver(config["jet"], config["duration_ms"], walls)
     info = solver.describe()
     total = solver.max_steps
     print(
@@ -115,21 +138,15 @@ def main() -> int:
         mics=signals["mics"].astype(np.float32),
     )
 
-    # Physical signals at the audio rate: the microphones, then the flow.
-    sources = []
-    for k, mic in enumerate(signals["mics"]):
-        x, y = config["jet"].mics_mm[k]
-        name = f"mic{k}" if len(signals["mics"]) > 1 else "mic"
-        title = f"Microphone pressure ({x:g} mm along, {y:g} mm off the axis)"
-        sources.append((name, title, "Pressure (Pa)", mic))
+    # The sound is dQ/dt. The microphones only show the passing vortices (ADR-0003).
     derivative = flow_derivative(signals["flow"], solver.dt)
-    sources.append(("dqdt", "Flow derivative dQ/dt, per unit depth", "dQ/dt (m²/s²)", derivative))
-
-    full_scale, panels = {}, []
-    for name, title, unit, raw in sources:
-        samples = condition(resample(raw, solver.dt, audio), audio)
-        full_scale[name] = write_wav(out / f"{name}.wav", samples, audio)
-        panels.append((title, unit, samples))
+    sound = condition(resample(derivative, solver.dt, audio), audio)
+    full_scale = write_wav(out / "dqdt.wav", sound, audio)
+    panels = [("Sound: flow derivative dQ/dt, per unit depth", "dQ/dt (m²/s²)", sound)]
+    for (x, y), mic in zip(config["jet"].mics_mm, signals["mics"]):
+        title = f"Diagnostic: pressure {x:g} mm along, {y:g} mm off the axis"
+        samples = condition(resample(mic, solver.dt, audio), audio)
+        panels.append((title, "Pressure (Pa)", samples))
     jet = config["jet"]
     caption = (
         f"{config['name']}, commit {commit}: opening {jet.slit_opening_mm:g} mm, "
@@ -141,6 +158,7 @@ def main() -> int:
 
     half = total // 2
     bernoulli_flow = solver.bernoulli_speed * solver.opening * solver.dx
+    # Relative to the widest opening if the walls move
     discharge = float(signals["flow"][half:].mean() / bernoulli_flow)
     meta = {
         "name": config["name"],
@@ -152,6 +170,8 @@ def main() -> int:
         "wall_time_s": round(elapsed, 1),
         "jet": info,
         "audio": dataclasses.asdict(audio),
+        "motion": dataclasses.asdict(motion) if motion is not None else None,
+        "sound": measure(sound, audio.sample_rate),
         "wav_full_scale": full_scale,
         "peak_mach": peak_mach,
         "discharge_coefficient": discharge,
