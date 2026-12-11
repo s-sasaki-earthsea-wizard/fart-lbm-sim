@@ -51,9 +51,10 @@ def check_audio() -> bool:
     dt = JetConfig().dx_mm * 1e-3 * LATTICE_CS / SOUND_SPEED
     t = np.arange(round(0.2 / dt)) * dt
     tone = resample(np.sin(2.0 * np.pi * 1000.0 * t), dt, config)
-    # 30 kHz would fold to 18 kHz and 470 kHz would fold in the first stage.
+    # 30 kHz would fold to 18 kHz in the second stage, and 397 kHz to 1 kHz in the first
+    # one, which thins the signal out to 396 kHz.
     ultrasound = resample(
-        np.sin(2.0 * np.pi * 30e3 * t) + np.sin(2.0 * np.pi * 470e3 * t), dt, config
+        np.sin(2.0 * np.pi * 30e3 * t) + np.sin(2.0 * np.pi * 397e3 * t), dt, config
     )
     middle = slice(len(tone) // 4, 3 * len(tone) // 4)
     expected = np.sin(2.0 * np.pi * 1000.0 * np.arange(len(tone)) / config.sample_rate)
