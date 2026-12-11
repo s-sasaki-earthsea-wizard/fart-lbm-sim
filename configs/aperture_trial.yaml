@@ -23,4 +23,4 @@ variants:
   opening_1mm: {max_opening_mm: 1.0}
   pressure_6kpa: {pressure_pa: 6000}
   # Jet noise; its level is a guess
-  hiss: {hiss: 0.3}
+  hiss: {hiss: 0.07}

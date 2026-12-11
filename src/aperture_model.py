@@ -45,7 +45,8 @@ class ApertureConfig:
         slit_length_mm: Length of the slit along the flow.
         depth_mm: Width of the slit across the flow (assumed, not measured).
         viscosity_ratio: Viscosity relative to air.
-        hiss: RMS of added noise that follows the flow, relative to the pulses.
+        hiss: RMS of the added noise that follows the flow, relative to the pulses,
+            in the audio band.
         seed: Seed of the random numbers.
     """
 
@@ -133,10 +134,15 @@ def simulate(config: ApertureConfig, sample_rate: int) -> tuple[float, np.ndarra
 
 
 def add_hiss(x: np.ndarray, flow: np.ndarray, config: ApertureConfig) -> np.ndarray:
-    """Add white noise that follows the flow, at a level relative to ``x``."""
+    """Add noise that follows the flow, at a level relative to the audio ``x``.
+
+    The noise is made at the audio rate: white noise at the rate of ``flow``
+    would lose most of its power when it is resampled.
+    """
     if config.hiss == 0.0:
         return x
-    noise = np.random.default_rng(config.seed + 1).standard_normal(len(x)) * flow
+    noise = np.random.default_rng(config.seed + 1).standard_normal(len(x))
+    noise *= np.interp(np.arange(len(x)) * OVERSAMPLING, np.arange(len(flow)), flow)
     return x + noise * config.hiss * x.std() / noise.std()
 
 

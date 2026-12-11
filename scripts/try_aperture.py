@@ -40,8 +40,8 @@ def main() -> int:
     for k, (name, changes) in enumerate(raw["variants"].items(), start=1):
         config = ApertureConfig(**{**raw.get("base", {}), **changes})
         dt, h, flow = simulate(config, rate)
-        source = add_hiss(flow_derivative(flow, dt), flow, config)
-        x = condition(resample(source, dt, audio), audio)
+        x = resample(flow_derivative(flow, dt), dt, audio)
+        x = condition(add_hiss(x, flow, config), audio)
         write_wav(out / f"{k:02d}_{name}.wav", x, audio)
         result = {
             **measure(x, rate),
