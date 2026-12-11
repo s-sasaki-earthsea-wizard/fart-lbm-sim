@@ -93,6 +93,42 @@ def save_spectrogram(path, sources: list, rate: int, offset_s: float, caption: s
         plt.close(fig)
 
 
+def save_aperture_trial(path, panels: list, rate: int, caption: str) -> None:
+    """Save the opening, waveform and spectrum of each prescribed motion.
+
+    Args:
+        path: Output PNG.
+        panels: Tuples of (title, time step, opening in m, audio samples).
+        rate: Sample rate of the audio in Hz.
+        caption: Provenance of the data, printed below the panels.
+    """
+    start, length = 0.2, 0.06
+    with plt.rc_context({**STYLE, "font.size": 8, "axes.titlesize": 9}):
+        fig, axes = plt.subplots(
+            len(panels), 3, figsize=(12, 1.45 * len(panels)), layout="constrained", sharex="col"
+        )
+        for (title, dt, h, x), (left, middle, right) in zip(panels, axes):
+            fine = slice(int(start / dt), int((start + length) / dt), 8)
+            left.plot(np.arange(len(h))[fine] * dt * 1e3, h[fine] * 1e3, color=LINE, linewidth=1)
+            left.set(title=title, ylabel="Opening (mm)", ylim=(0, 3.7))
+            t = np.arange(len(x)) / rate
+            near = slice(int(start * rate), int((start + length) * rate))
+            middle.plot(t[near] * 1e3, x[near], color=LINE, linewidth=0.8)
+            middle.set(ylabel="dQ/dt (m³/s²)")
+            freq, power = signal.welch(x, rate, nperseg=4096)
+            level = 10.0 * np.log10(power / power.max() + 1e-12)
+            right.plot(freq[1:], level[1:], color=LINE, linewidth=0.8)
+            right.set(ylabel="Level (dB)", xscale="log", xlim=(30, 20000), ylim=(-80, 5))
+            for ax in (left, middle, right):
+                ax.grid(color="#e5e5e5", linewidth=0.6)
+                ax.spines[["top", "right"]].set_visible(False)
+        for ax, label in zip(axes[-1], ("Time (ms)", "Time (ms)", "Frequency (Hz)")):
+            ax.set_xlabel(label)
+        fig.supxlabel(caption, fontsize=7, color=MUTED)
+        fig.savefig(path, dpi=100, metadata={"Software": None})
+        plt.close(fig)
+
+
 class VideoWriter:
     """Streams vorticity and pressure frames to an H.264 file through ffmpeg.
 
