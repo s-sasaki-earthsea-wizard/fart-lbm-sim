@@ -23,6 +23,10 @@ class AudioConfig:
         skip_ms: Start-up time to drop, in which the jet first crosses the domain.
         fade_ms: Length of the fades that avoid clicks at both ends.
         peak: Peak of the normalized WAV relative to full scale.
+        hiss: RMS of jet noise to add, relative to the sound. It replaces the sound
+            above ``treble_hz``, where moving walls leave numerical noise. 0 keeps
+            the sound as computed.
+        treble_hz: Lower edge of the added noise.
     """
 
     sample_rate: int = 48000
@@ -31,6 +35,8 @@ class AudioConfig:
     skip_ms: float = 10.0
     fade_ms: float = 5.0
     peak: float = 0.9
+    hiss: float = 0.0
+    treble_hz: float = 5000.0
 
 
 def flow_derivative(flow: np.ndarray, dt: float) -> np.ndarray:
@@ -70,6 +76,24 @@ def condition(x: np.ndarray, config: AudioConfig) -> np.ndarray:
         x[:fade] *= ramp
         x[-fade:] *= ramp[::-1]
     return x
+
+
+def replace_treble(x: np.ndarray, flow: np.ndarray, config: AudioConfig) -> np.ndarray:
+    """Replace the treble by noise that follows the flow, as the noise of a jet does.
+
+    This is sound design, not a result of the flow solver.
+
+    Args:
+        x: Sound at the audio rate.
+        flow: Flow at the same samples.
+        config: Parameters of the audio.
+    """
+    if config.hiss == 0.0:
+        return x
+    sos = signal.butter(4, config.treble_hz, "highpass", fs=config.sample_rate, output="sos")
+    noise = np.random.default_rng(0).standard_normal(len(x)) * np.maximum(flow, 0.0)
+    noise = signal.sosfiltfilt(sos, noise)
+    return x - signal.sosfiltfilt(sos, x) + noise * config.hiss * x.std() / noise.std()
 
 
 def write_wav(path, x: np.ndarray, config: AudioConfig) -> float:

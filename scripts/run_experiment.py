@@ -17,7 +17,14 @@ import yaml
 
 from aperture_model import ApertureConfig
 from audio_metrics import measure
-from audio_synth import AudioConfig, condition, flow_derivative, resample, write_wav
+from audio_synth import (
+    AudioConfig,
+    condition,
+    flow_derivative,
+    replace_treble,
+    resample,
+    write_wav,
+)
 from fsi_wall import WallMotion
 from lbm_solver import DivergedError, JetConfig, JetSolver
 from ti_runtime import init_taichi
@@ -140,7 +147,9 @@ def main() -> int:
 
     # The sound is dQ/dt. The microphones only show the passing vortices (ADR-0003).
     derivative = flow_derivative(signals["flow"], solver.dt)
-    sound = condition(resample(derivative, solver.dt, audio), audio)
+    sound = resample(derivative, solver.dt, audio)
+    flow = resample(signals["flow"], solver.dt, audio)
+    sound = condition(replace_treble(sound, flow, audio), audio)
     full_scale = write_wav(out / "dqdt.wav", sound, audio)
     panels = [("Sound: flow derivative dQ/dt, per unit depth", "dQ/dt (m²/s²)", sound)]
     for (x, y), mic in zip(config["jet"].mics_mm, signals["mics"]):

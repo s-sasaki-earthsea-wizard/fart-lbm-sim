@@ -19,6 +19,7 @@ motion:
 
 audio:
   skip_ms: 0
+  hiss: 0.09  # -21 dB, as loud as the numerical noise it replaces
 
 video:
   start_ms: 100
