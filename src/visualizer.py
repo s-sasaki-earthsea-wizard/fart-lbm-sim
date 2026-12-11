@@ -102,10 +102,17 @@ def save_aperture_trial(path, panels: list, rate: int, caption: str) -> None:
         rate: Sample rate of the audio in Hz.
         caption: Provenance of the data, printed below the panels.
     """
-    start, length = 0.2, 0.06
+    duration = min(len(x) for _, _, _, x in panels) / rate
+    length = min(0.06, duration)
+    start = min(0.2, 0.5 * (duration - length))
     with plt.rc_context({**STYLE, "font.size": 8, "axes.titlesize": 9}):
         fig, axes = plt.subplots(
-            len(panels), 3, figsize=(12, 1.45 * len(panels)), layout="constrained", sharex="col"
+            len(panels),
+            3,
+            figsize=(12, 1.45 * len(panels)),
+            squeeze=False,
+            layout="constrained",
+            sharex="col",
         )
         for (title, dt, h, x), (left, middle, right) in zip(panels, axes):
             fine = slice(int(start / dt), int((start + length) / dt), 8)
