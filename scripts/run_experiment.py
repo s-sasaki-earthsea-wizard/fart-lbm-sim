@@ -31,7 +31,8 @@ from visualizer import VideoConfig, VideoWriter, save_spectrogram
 
 CHECK_INTERVAL = 2000  # steps between divergence checks; each one reads from the GPU
 SECTIONS = {"name", "duration_ms", "jet", "motion", "audio", "video"}
-SOLVED = {"viscosity_ratio", "hiss"}  # parts of ApertureConfig that the flow solver replaces
+# Parts of ApertureConfig that the flow solver does not use
+SOLVED = {"depth_mm", "viscosity_ratio", "hiss"}
 
 
 def load_config(path: Path) -> dict:
@@ -41,17 +42,18 @@ def load_config(path: Path) -> dict:
     if unknown:
         raise ValueError(f"unknown sections in {path}: {sorted(unknown)}")
     duration = float(raw["duration_ms"])
-    jet = JetConfig(**raw.get("jet", {}))
+    jet = JetConfig(**(raw.get("jet") or {}))
     motion = None
     if "motion" in raw:
-        ignored = SOLVED & set(raw["motion"])
+        motion_raw = raw["motion"] or {}
+        ignored = SOLVED & set(motion_raw)
         if ignored:
             raise ValueError(f"the flow solver does not use {sorted(ignored)}")
         motion = ApertureConfig(
             duration_ms=duration,
             pressure_pa=jet.pressure_pa,
             slit_length_mm=jet.slit_length_mm,
-            **(raw["motion"] or {}),
+            **motion_raw,
         )
         jet.slit_opening_mm = motion.max_opening_mm
     return {
@@ -59,8 +61,8 @@ def load_config(path: Path) -> dict:
         "duration_ms": duration,
         "jet": jet,
         "motion": motion,
-        "audio": AudioConfig(**raw.get("audio", {})),
-        "video": VideoConfig(**raw.get("video", {})),
+        "audio": AudioConfig(**(raw.get("audio") or {})),
+        "video": VideoConfig(**(raw.get("video") or {})),
     }
 
 
@@ -168,6 +170,9 @@ def main() -> int:
     bernoulli_flow = solver.bernoulli_speed * solver.opening * solver.dx
     # Relative to the widest opening if the walls move
     discharge = float(signals["flow"][half:].mean() / bernoulli_flow)
+    motion_meta = None
+    if motion is not None:
+        motion_meta = {k: v for k, v in dataclasses.asdict(motion).items() if k not in SOLVED}
     meta = {
         "name": config["name"],
         "commit": commit,
@@ -178,7 +183,7 @@ def main() -> int:
         "wall_time_s": round(elapsed, 1),
         "jet": info,
         "audio": dataclasses.asdict(audio),
-        "motion": dataclasses.asdict(motion) if motion is not None else None,
+        "motion": motion_meta,
         "sound": measure(sound, audio.sample_rate),
         "wav_full_scale": full_scale,
         "peak_mach": peak_mach,
