@@ -7,7 +7,7 @@
 | Milestone | 内容 | 状態 |
 |---|---|---|
 | 0 | Docker + GPU の動作確認 | 完了（2026-12-11） |
-| 1 | 固定スリットの噴流、WAV / 動画のパイプライン | 未着手 |
+| 1 | 固定スリットの噴流、WAV / 動画のパイプライン | 完了（2026-12-11） |
 | 2 | 強制振動による音色テスト | 未着手 |
 | 3 | 自励振動 FSI とパラメータ実験 | 未着手 |
 
@@ -17,7 +17,33 @@ NVIDIA ドライバ、Docker Compose、NVIDIA Container Toolkit が必要。
 
 ```bash
 docker compose build
-docker compose run --rm sim python3 scripts/check_gpu.py
+```
+
+### 実験の実行
+
+```bash
+GIT_COMMIT=$(git describe --always --dirty) \
+  docker compose run --rm sim python3 scripts/run_experiment.py configs/m1_fixed_slit.yaml
+```
+
+RTX 5080 で約 4 分かかり、`outputs/<name>/` に次のファイルができる。`GIT_COMMIT` は出力に版を記録するためのもので、省略できる。動画が要らなければ `--no-video` を付ける。
+
+| ファイル | 内容 |
+|---|---|
+| `mic.wav` | 仮想マイクの圧力から作った音 |
+| `dqdt.wav` | 出口の流量の時間変化 dQ/dt から作った音 |
+| `spectrogram.png` | 2 つの音の波形とスペクトログラム |
+| `jet.mp4` / `jet.png` | 渦度と圧力のスローモーション動画と、その最後のフレーム |
+| `signals.npz` | 毎ステップの流量（m²/s）とマイクの圧力（Pa） |
+| `meta.json` | 設定、版、流量係数などの記録 |
+
+WAV はファイルごとに音量を揃えているので、2 つの音の大きさは比べられない（換算値は `meta.json` の `wav_full_scale`）。
+
+### 動作確認
+
+```bash
+docker compose run --rm sim python3 scripts/check_gpu.py  # GPU と環境
+docker compose run --rm sim python3 scripts/check_m1.py   # スリットの流量と音声変換
 ```
 
 コンテナは UID/GID 1000 で動く。異なる場合は `HOST_UID` / `HOST_GID` を環境変数で渡す。
@@ -28,6 +54,35 @@ docker compose run --rm sim python3 scripts/check_gpu.py
 2. ffmpeg（libx264）、libsndfile、matplotlib（Agg）が使える
 3. D2Q9 の定在音波の音速が理論値 $1/\sqrt{3}$ と 0.5% 以内で一致する
 4. D2Q9 のスループット（計算時間の見積もり用）
+
+## M1 の結果
+
+設定は [ADR](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki) に従う。ADR で決めていない開き（2 mm）と差圧（2.8 kPa）は仮の値。
+図と数値は `configs/m1_fixed_slit.yaml` をコミット 7bb340a で実行したもの（[meta.json](docs/m1/meta.json)）。
+
+![噴流の渦度と圧力（30 ms 時点）](docs/m1/jet.png)
+
+![マイクの圧力と dQ/dt の波形とスペクトログラム](docs/m1/spectrogram.png)
+
+- 0.5 秒（238 万ステップ）を発散せずに計算できた。流量係数は 0.73 で ADR-0001 の値と一致する
+- 最大マッハ数は 0.26。平均の流速は 0.2 未満だが、局所的には超える
+- 音はどちらも、はっきりした音程の無い雑音になる。マイクは 500 Hz 以下、dQ/dt は 1〜2 kHz が主成分
+
+### マイクの圧力と減速層
+
+マイクが拾う圧力の主な成分は音波ではなく、近くを通る渦の低圧部である。
+2 次元の渦は壊れにくく、計算領域に溜まるので、そのままではマイクの圧力が時間とともに大きくなる。
+そこで開放境界の手前 40 mm に、流速を緩やかに落とす層（`drag_mm`、`drag_strength`）を置いた。
+
+| 0.5 秒間のマイクの圧力（50 ms ごとの実効値） | 最小 | 最大 |
+|---|---|---|
+| 減速層なし | 61 Pa | 463 Pa |
+| 減速層あり（採用） | 20 Pa | 43 Pa |
+
+### 既知の制約
+
+- **空洞の共鳴が音に混ざる**: dQ/dt の 2.7 kHz の成分（最大成分より約 10 dB 低い）は、スリット上流の空洞（長さ 32 mm）の 1/4 波長共鳴である。空洞を 16 mm にすると 5.3 kHz に移ることを確かめた
+- **減速層は実在しない**: 3 次元では渦が自然に壊れるのを、粗く真似たものにすぎない
 
 ## 環境の選定理由
 
