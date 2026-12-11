@@ -148,18 +148,24 @@ def main() -> int:
 
     # The sound is dQ/dt. The microphones only show the passing vortices (ADR-0003).
     derivative = flow_derivative(signals["flow"], solver.dt)
-    sound = resample(derivative, solver.dt, audio)
     flow = resample(signals["flow"], solver.dt, audio)
     sound = condition(resample(derivative, solver.dt, audio), audio, flow)
     full_scale = write_wav(out / "dqdt.wav", sound, audio)
-    panels = [("Sound: flow derivative dQ/dt, per unit depth", "dQ/dt (m²/s²)", sound)]
+    title = "Sound: flow derivative dQ/dt, per unit depth"
+    if audio.hiss > 0.0:
+        title += f"\n(above {audio.treble_hz / 1e3:g} kHz: added hiss, not computed)"
+    panels = [(title, "dQ/dt (m²/s²)", sound)]
     for (x, y), mic in zip(config["jet"].mics_mm, signals["mics"]):
         title = f"Diagnostic: pressure {x:g} mm along, {y:g} mm off the axis"
         samples = condition(resample(mic, solver.dt, audio), audio)
         panels.append((title, "Pressure (Pa)", samples))
     jet = config["jet"]
+    opening = f"opening {jet.slit_opening_mm:g} mm"
+    if motion is not None:
+        widest_mm = 2e3 * solver.half_opening.max() * solver.dx
+        opening = f"moving walls, opening up to {widest_mm:.3g} mm"
     caption = (
-        f"{config['name']}, commit {commit}: opening {jet.slit_opening_mm:g} mm, "
+        f"{config['name']}, commit {commit}: {opening}, "
         f"{jet.pressure_pa:g} Pa, TRT, tau = {jet.tau:g}, dx = {jet.dx_mm:g} mm"
     )
     save_spectrogram(
