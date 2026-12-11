@@ -1,4 +1,4 @@
-"""D2Q9 TRT solver for a pressure-driven jet through a fixed slit.
+"""D2Q9 TRT solver for a pressure-driven jet through a slit, fixed or moving.
 
 Layout (x to the right, jet along +x)::
 
@@ -10,13 +10,20 @@ Layout (x to the right, jet along +x)::
 
 Populations are stored as deviations ``f_i - w_i``, so that small acoustic
 signals are not rounded off against the background density in single precision.
+
+Moving walls use the partially saturated method (Noble & Torczynski 1998): the
+collision is blended with a bounce-back according to the fraction of the cell
+that is solid, so that a wall can cross the grid without abrupt jumps.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import taichi as ti
+
+from fsi_wall import WallMotion
 
 C = ((0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1))
 W = (4 / 9, *(1 / 9,) * 4, *(1 / 36,) * 4)
@@ -28,11 +35,12 @@ SOUND_SPEED = 343.0  # m/s
 AIR_DENSITY = 1.2  # kg/m^3
 AIR_VISCOSITY = 1.5e-5  # m^2/s
 MAX_LATTICE_SPEED = 0.6  # above this the run is considered to have diverged
+WALL_TAPER = 40  # cells over which the wall velocity falls to zero inside the wall
 
 
 @dataclass
 class JetConfig:
-    """Physical and numerical parameters of the fixed-slit jet.
+    """Physical and numerical parameters of the jet.
 
     Attributes:
         dx_mm: Grid spacing.
@@ -41,9 +49,13 @@ class JetConfig:
         tau: Relaxation time that sets the viscosity.
         reservoir_mm: Length of the pressurized chamber upstream of the slit.
         slit_length_mm: Length of the slit along the jet.
-        slit_opening_mm: Gap between the two walls of the slit.
-        pressure_pa: Reservoir gauge pressure after the ramp.
-        ramp_ms: Duration of the raised-cosine pressure ramp.
+        slit_opening_mm: Gap between the two walls of the slit; with moving walls,
+            only a reference for the Reynolds number.
+        pressure_pa: Reservoir gauge pressure after the ramp; with moving walls,
+            only a reference for the Bernoulli speed.
+        ramp_ms: Duration of the raised-cosine pressure ramp of a fixed slit.
+        wall_tilt_mm: Extra distance of each moving wall from the axis at the upstream end
+            of the slit. Parallel walls would cross the grid all at once, which clicks.
         mics_mm: Microphone positions [along, across], from the slit exit center. Keep
             them off the jet axis, where passing vortices drown the sound.
         sponge_mm: Thickness of the sponge at the ambient boundaries.
@@ -64,6 +76,7 @@ class JetConfig:
     slit_opening_mm: float = 2.0
     pressure_pa: float = 2800.0
     ramp_ms: float = 2.0
+    wall_tilt_mm: float = 0.125
     mics_mm: list = field(default_factory=lambda: [[25.0, 30.0]])
     sponge_mm: float = 10.0
     sponge_strength: float = 0.1
@@ -85,9 +98,16 @@ class JetSolver:
     Args:
         config: Parameters of the jet.
         duration_ms: Time to simulate, which sets the capacity of the signal history.
+        motion: Function of the time step in s and the number of steps that gives the
+            motion of the walls; None keeps the slit fixed.
     """
 
-    def __init__(self, config: JetConfig, duration_ms: float):
+    def __init__(
+        self,
+        config: JetConfig,
+        duration_ms: float,
+        motion: Callable[[float, int], WallMotion] | None = None,
+    ):
         self.config = config
         self.dx = config.dx_mm * 1e-3
         self.dt = self.dx * LATTICE_CS / SOUND_SPEED
@@ -103,9 +123,14 @@ class JetSolver:
         self.opening = self._cells(config.slit_opening_mm)
         self.y0 = (self.ny - self.opening) // 2
         self.y1 = self.y0 + self.opening
+        self.moving = motion is not None
+        self.travel = 0.0
+        if self.moving:
+            self._prepare_walls(motion(self.dt, self.max_steps))
         self.drho_in = config.pressure_pa / self.pressure_scale
         self.ramp_steps = max(1.0, config.ramp_ms * 1e-3 / self.dt)
 
+        self.tilt = config.wall_tilt_mm / config.dx_mm
         self.sponge = float(self._cells(config.sponge_mm))
         self.drag = float(self._cells(config.drag_mm))
         self.viscous_sponge = float(self._cells(config.viscous_sponge_mm))
@@ -126,6 +151,18 @@ class JetSolver:
 
     def _cells(self, length_mm: float) -> int:
         return round(length_mm / self.config.dx_mm)
+
+    def _prepare_walls(self, motion: WallMotion) -> None:
+        """Convert the motion to lattice units and reserve the cells it needs."""
+        half = 0.5 * motion.opening_m / self.dx
+        self.half_opening = half
+        self.wall_speed = np.gradient(half)
+        self.drive = motion.pressure_pa / self.pressure_scale
+        tilt = self.config.wall_tilt_mm / self.config.dx_mm
+        self.travel = float(half.max()) + tilt + 4.0
+        # The slit becomes a band of cells that holds the moving parts of the walls.
+        band = math.ceil(self.travel) + WALL_TAPER
+        self.y0, self.y1 = self.ny // 2 - band, self.ny - self.ny // 2 + band
 
     def _validate(self) -> None:
         if self.config.tau <= 0.5:
@@ -176,12 +213,24 @@ class JetSolver:
         if self.steps_done + steps > self.max_steps:
             raise ValueError("the signal history is too short")
         for _ in range(steps):
-            phase = min(1.0, (self.steps_done + 1) / self.ramp_steps)
-            drho_in = self.drho_in * 0.5 * (1.0 - math.cos(math.pi * phase))
-            self._step(self.f[0], self.f[1], drho_in)
+            half, speed = self._walls()
+            self._step(self.f[0], self.f[1], self._inlet_density(), half, speed)
             self.f.reverse()
-            self._record(self.f[0], self.steps_done)
+            self._record(self.f[0], self.steps_done, half)
             self.steps_done += 1
+
+    def _walls(self) -> tuple[float, float]:
+        """Return half of the opening and its rate of change, in lattice units."""
+        if not self.moving:
+            return 0.0, 0.0
+        k = min(self.steps_done, self.max_steps - 1)
+        return float(self.half_opening[k]), float(self.wall_speed[k])
+
+    def _inlet_density(self) -> float:
+        if self.moving:
+            return float(self.drive[self.steps_done])
+        phase = min(1.0, (self.steps_done + 1) / self.ramp_steps)
+        return self.drho_in * 0.5 * (1.0 - math.cos(math.pi * phase))
 
     def check(self) -> float:
         """Return the peak Mach number, reading one value back from the GPU.
@@ -214,7 +263,7 @@ class JetSolver:
         """Return the gauge pressure (Pa) and vorticity (1/s); walls are NaN."""
         if self.view is None:
             self.view = ti.Vector.field(2, ti.f32, (self.nx, self.ny))
-        self._fill_view(self.f[0])
+        self._fill_view(self.f[0], self._walls()[0])
         view = self.view.to_numpy()
         return view[..., 0] * self.pressure_scale, view[..., 1] / self.dt
 
@@ -223,6 +272,14 @@ class JetSolver:
         wall = x >= self.x0 and x < self.x1 and (y < self.y0 or y >= self.y1)
         chamber = x < self.x0 and (y < 1 or y >= self.ny - 1)
         return wall or chamber
+
+    @ti.func
+    def _solid_fraction(self, x, y, half):
+        """Fraction of a cell of the slit band that is covered by the moving walls."""
+        along = (x + 0.5 - self.x0) / (self.x1 - self.x0)
+        extra = self.tilt * (1.0 - along)
+        center = ti.abs(y + 0.5 - 0.5 * self.ny)
+        return ti.min(1.0, ti.max(0.0, center + 0.5 - half - extra))
 
     @ti.func
     def _equilibrium(self, drho, ux, uy):
@@ -250,7 +307,14 @@ class JetSolver:
                 f[x, y][i] = W[i] * 1e-6 * (ti.random() - 0.5)
 
     @ti.kernel
-    def _step(self, src: ti.template(), dst: ti.template(), drho_in: ti.f32):
+    def _step(
+        self,
+        src: ti.template(),
+        dst: ti.template(),
+        drho_in: ti.f32,
+        half: ti.f32,
+        speed: ti.f32,
+    ):
         for x, y in dst:
             if self._solid(x, y):
                 dst[x, y] = ti.Vector.zero(ti.f32, 9)
@@ -262,7 +326,12 @@ class JetSolver:
                 _, ux, uy = self._moments(src[xs, ys])
                 dst[x, y] = self._equilibrium(0.0, ux, uy)
             else:
-                dst[x, y] = self._collide(x, y, self._stream(src, x, y))
+                g = self._stream(src, x, y)
+                out = self._collide(x, y, g)
+                if ti.static(self.moving):
+                    if x >= self.x0 and x < self.x1:
+                        out = self._blend_wall(x, y, g, out, half, speed)
+                dst[x, y] = out
 
     @ti.func
     def _stream(self, src, x, y):
@@ -310,12 +379,40 @@ class JetSolver:
             out -= self.config.sponge_strength * s * s * (out - self._equilibrium(0.0, ux, uy))
         return out
 
+    @ti.func
+    def _blend_wall(self, x, y, g, out, half, speed):
+        solid = self._solid_fraction(x, y, half)
+        res = out
+        if solid > 0.0:
+            # The inside of the wall moves with its surface, so that no pressure
+            # builds up behind it, and comes to rest far from the slit.
+            offset = y + 0.5 - 0.5 * self.ny
+            depth = ti.max(0.0, ti.abs(offset) - self.travel)
+            vy = speed * ti.max(0.0, 1.0 - depth / WALL_TAPER)
+            if offset < 0.0:
+                vy = -vy
+            # The weight depends on the viscosity; with the plain fraction, a cell that
+            # is barely touched would already act as a wall.
+            slow = self.config.tau - 0.5
+            weight = solid * slow / (1.0 - solid + slow)
+            drho, ux, uy = self._moments(g)
+            geq = self._equilibrium(drho, ux, uy)
+            wall = self._equilibrium(drho, 0.0, vy)
+            for i in ti.static(range(9)):
+                bounced = g[OPPOSITE[i]] + wall[i] - geq[OPPOSITE[i]]
+                res[i] = (1.0 - weight) * out[i] + weight * bounced
+        return res
+
     @ti.kernel
-    def _record(self, f: ti.template(), t: ti.i32):
+    def _record(self, f: ti.template(), t: ti.i32, half: ti.f32):
         flow = 0.0
         for y in range(self.y0, self.y1):
             g = f[self.x1 - 1, y]
-            flow += g[1] - g[3] + g[5] - g[6] - g[7] + g[8]
+            through = g[1] - g[3] + g[5] - g[6] - g[7] + g[8]
+            if ti.static(self.moving):
+                if self._solid_fraction(self.x1 - 1, y, half) >= 1.0:
+                    through = 0.0
+            flow += through
         self.flow_history[t] = flow
         for m in ti.static(range(len(self.mics))):
             self.mic_history[m, t] = f[self.mics[m][0], self.mics[m][1]].sum()
@@ -333,9 +430,13 @@ class JetSolver:
         return ti.select(bad > 0, 1e6, peak)
 
     @ti.kernel
-    def _fill_view(self, f: ti.template()):
+    def _fill_view(self, f: ti.template(), half: ti.f32):
         for x, y in self.view:
-            if self._solid(x, y):
+            hidden = self._solid(x, y)
+            if ti.static(self.moving):
+                if x >= self.x0 and x < self.x1:
+                    hidden = hidden or self._solid_fraction(x, y, half) > 0.5
+            if hidden:
                 self.view[x, y] = ti.Vector([float("nan"), float("nan")])
             else:
                 xl, xr = ti.max(x - 1, 0), ti.min(x + 1, self.nx - 1)
