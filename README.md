@@ -76,6 +76,7 @@ docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
 
 設定は [ADR](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki) に従う。ADR で決めていない開き（2 mm）と差圧（2.8 kPa）は仮の値。
 図と数値は `configs/m1_fixed_slit.yaml` をコミット 7bb340a で実行したもの（[meta.json](docs/m1/meta.json)）。
+音は [docs/m1/dqdt.wav](docs/m1/dqdt.wav)。
 
 ![噴流の渦度と圧力（30 ms 時点）](docs/m1/jet.png)
 
@@ -107,6 +108,8 @@ docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
 
 スリットの壁を不規則に開閉させると、おならに聞こえる音になった。
 図は `configs/m2_short.yaml` をコミット 47adef2 で実行したもの（[meta.json](docs/m2/meta.json)）。
+音は [docs/m2/dqdt.wav](docs/m2/dqdt.wav)。
+この音は壁の漏れを直した後のもので、まだ試聴していない（下の感想は 532cf6f の音に対するもの）。
 
 ![壁が開閉するスリットからの噴流（160 ms 時点）](docs/m2/jet.png)
 
@@ -128,6 +131,19 @@ docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
 
 - **シュー音は計算結果ではない。** LBM の音の 5 kHz 以上は、ほとんどが壁が格子を越えるときの雑音だった（固定スリットの噴流より 46 dB 大きく、84% が毎周期同じ形で出る）。そこで `m2_short.yaml` と `m2_long.yaml` では、流量に合わせて強さが変わる雑音に置き換えている（`audio.hiss`、[ADR-0003](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0003-Audio-Sources)）
 - **空洞の共鳴が残っている。** M1 と同じ 2.7 kHz の成分が、音の最大成分より約 25 dB 下にある。2.7 kHz と 8 kHz を除くとブザーらしさが減ったので、次に対処を検討する
+
+## 音の記録
+
+このリポジトリでは、例外として音声ファイルを git に入れている。
+音が結果そのものであり、変化を後から聴き比べられるようにするためである。
+WAV は 1 つ数十 kB〜2 MB なので、Git LFS は使わない。
+
+| 置き場所 | 中身 | 更新 |
+|---|---|---|
+| `docs/m<N>/dqdt.wav` | 各 Milestone の最新の音。隣の `meta.json` と同じ実行 | 結果を更新するたびに上書きする。変化は git の履歴と `meta.json` の `sound` で追う |
+| [`sounds/listening/`](sounds/listening/) | 試聴した音。Wiki のレビューの時刻は、このファイルの中の位置 | 上書きしない。新しい試聴は新しいファイルとして足す |
+
+`outputs/` は今までどおり git に入れない。
 
 ## 環境の選定理由
 
