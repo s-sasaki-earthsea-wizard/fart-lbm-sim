@@ -1,0 +1,11 @@
+# Direct dependencies of the scoring image (Dockerfile.score). Regenerate with:
+#   uv pip compile --python-version 3.11 --torch-backend cpu \
+#     requirements-score.in -o requirements-score.txt
+torch
+torchlibrosa
+librosa
+numpy
+scipy
+matplotlib
+soundfile
+pyyaml
