@@ -132,6 +132,44 @@ docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
 - **シュー音は計算結果ではない。** LBM の音の 5 kHz 以上は、ほとんどが壁が格子を越えるときの雑音だった（固定スリットの噴流より 46 dB 大きく、84% が毎周期同じ形で出る）。そこで `m2_short.yaml` と `m2_long.yaml` では、流量に合わせて強さが変わる雑音に置き換えている（`audio.hiss`、[ADR-0003](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0003-Audio-Sources)）
 - **空洞の共鳴が残っている。** M1 と同じ 2.7 kHz の成分が、音の最大成分より約 25 dB 下にある。2.7 kHz と 8 kHz を除くとブザーらしさが減ったので、次に対処を検討する
 
+## おならっぽさの採点（M3 の前の準備）
+
+試聴した音を、公開データの実際のおならの録音と、AudioSet で学習した判定器で比べた（[ADR-0007](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0007-Fart-Likeness-Score)、[#4](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/issues/4)）。
+数値と図は、コミット 21c3be5 で実行したもの（[docs/likeness/](docs/likeness/)）。
+
+```bash
+./scripts/fetch_fsd50k.sh   # FSD50K eval（約 6.3 GB）と判定器の重みを data/ へ。先に data/ の symlink を作る
+docker compose build score
+docker compose run --rm score python3 scripts/score_likeness.py --window 2 --pad noise
+```
+
+`data/` は NAS への symlink なので、コンテナに NAS を同じパスでマウントする `docker-compose.override.yml` が要る（コミットしない）。
+CPU だけで動き、1 回 5 分ほどかかる。
+
+- **判定器**: PANNs の CNN14。各音を 2 秒の窓の中央に置き、-60 dB の雑音を下に敷く
+- **2 つの数値**: クラス `Fart` の出力と、埋め込みが近い実録音 10 本のうちのおならの割合
+- **対照**: FSD50K eval のおなら 97 本（196 イベント）、げっぷ、ブザー、ほかのクラス 300 本、白色と桃色の雑音
+- **感想の段階**: [sounds/listening/labels.csv](sounds/listening/labels.csv)。0 はブザー、電子音、雑音、1 は中間、2 はおならっぽい。採点の前に決めた
+
+![試聴した音と FSD50K の、判定器の出力と近い実録音のおならの割合](docs/likeness/2s_noise/likeness.svg)
+
+| AUC（ペアの大小が合う割合） | `Fart` の出力 | 近い実録音 |
+|---|---|---|
+| 実録音: おなら > ほかのクラス | 0.91 | 0.89 |
+| 実録音: おなら > げっぷ | 0.90 | 0.91 |
+| 実録音: おなら > ブザー | 0.85 | 0.89 |
+| 試聴した音: 段階 2 > 段階 0（基準は 0.8 以上） | **0.65** | **0.43** |
+| 段階 2 で迷いの無いものだけ | 0.72 | 0.43 |
+| 実録音のおなら > 試聴した段階 2 | 0.73 | 0.78 |
+
+- **実録音どうしは分けられる。** 判定器はおならを、げっぷやブザーを含むほかの音から 0.85〜0.91 で見分ける。データは数値の解析に使える
+- **試聴の感想とは合わない。** 段階 2 と 0 の AUC は 0.65 で、採点の前に決めた基準 0.8 に届かなかった。近い実録音のほうは 0.43 で、偶然と区別できない
+- **うちの音は、どれも実録音から遠い。** `Fart` の出力の中央値は、実録音のおならの 0.11 に対して、段階 2 でも 0.003 である。ほかのクラス（0.0003）よりは 1 桁高い
+- **窓の取り方で値が変わる。** 1 秒の窓を無音で埋めると、実録音どうしの見分けも 0.71〜0.80 に落ちる（[1s_zeros](docs/likeness/1s_zeros/summary.json)）
+
+試聴した音は 29 本しかなく、独立でもない（第 4 回は第 3 回の 1 つの音の加工）。
+感想は 1 人が、どの音かを知った状態で付けたもので、段階への直し方も確認待ちである。
+
 ## 音の記録
 
 このリポジトリでは、例外として音声ファイルを git に入れている。
@@ -144,6 +182,16 @@ WAV は 1 つ数十 kB〜2 MB なので、Git LFS は使わない。
 | [`sounds/listening/`](sounds/listening/) | 試聴した音。Wiki のレビューの時刻は、このファイルの中の位置 | 上書きしない。新しい試聴は新しいファイルとして足す |
 
 `outputs/` は今までどおり git に入れない。
+
+## Data credits
+
+リポジトリに入れているのは、採点の数値、図、クリップの ID と各クリップのライセンスだけで、音声は再配布していない。
+
+- **FSD50K**（全体は [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。各クリップは CC0、CC BY、CC BY-NC、CC Sampling+ のどれかで、[docs/likeness/](docs/likeness/) の `events.csv` の `license` 列に載せた）。音声から判定器の出力と特徴量を計算した。音声そのものは改変も再配布もしていない
+  > Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font, Xavier Serra. "FSD50K: an Open Dataset of Human-Labeled Sound Events", arXiv 2020. [doi:10.5281/zenodo.4060432](https://doi.org/10.5281/zenodo.4060432)
+- **PANNs の学習済みの重み**（`Cnn14_mAP=0.431.pth`、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)、[doi:10.5281/zenodo.3987831](https://doi.org/10.5281/zenodo.3987831)）。改変せずに使った
+  > Qiuqiang Kong, Yin Cao, Turab Iqbal, Yuxuan Wang, Wenwu Wang, and Mark D. Plumbley. "PANNs: Large-scale pretrained audio neural networks for audio pattern recognition." IEEE/ACM Transactions on Audio, Speech, and Language Processing 28 (2020): 2880-2894.
+- **PANNs のコード**（MIT License）。[`src/panns_cnn14.py`](src/panns_cnn14.py) は [audioset_tagging_cnn](https://github.com/qiuqiangkong/audioset_tagging_cnn/blob/d2f4b8c18eab44737fcc0de1248ae21eb43f6aa4/pytorch/models.py) の CNN14 から学習用の部分を除いたもの。著作権表示とライセンス文はファイルの先頭にある
 
 ## 環境の選定理由
 
