@@ -9,7 +9,7 @@ file,index,name,level,ambiguous,comment
 1_aperture_trial.wav,6,high,0,0,高いブザーの音
 1_aperture_trial.wav,7,irregular,2,0,すごいおならっぽい
 1_aperture_trial.wav,8,rasp,2,1,下痢の時の音みたい
-1_aperture_trial.wav,9,falling,2,2,中身が出てそうなおならに近い
+1_aperture_trial.wav,9,falling,2,1,中身が出てそうなおならに近い
 1_aperture_trial.wav,10,short,0,1,短いとビープ音に聞こえる
 1_aperture_trial.wav,11,lbm_viscosity,0,0,単独ではおならっぽくない
 1_aperture_trial.wav,12,opening_1mm,0,0,ブザー音
