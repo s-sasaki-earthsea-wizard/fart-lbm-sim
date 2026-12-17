@@ -9,6 +9,7 @@
 | 0 | Docker + GPU の動作確認 | 完了（2026-12-11） |
 | 1 | 固定スリットの噴流、WAV / 動画のパイプライン | 完了（2026-12-11） |
 | 2 | 強制振動による音色テスト | 完了（2026-12-11） |
+| 3 の準備 | おならっぽさを音の特徴量で表す（[#4](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/issues/4)） | 進行中。実録音との比較まで（2026-12-17） |
 | 3 | 自励振動 FSI とパラメータ実験 | 未着手 |
 
 ## 使い方
@@ -61,6 +62,7 @@ docker compose run --rm sim python3 scripts/try_aperture.py configs/aperture_tri
 docker compose run --rm sim python3 scripts/check_gpu.py  # GPU と環境
 docker compose run --rm sim python3 scripts/check_m1.py   # スリットの流量と音声変換
 docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
+docker compose run --rm score python3 scripts/check_features.py  # 周期ごとの特徴量（合成音、GPU 不要、約 2 分）
 ```
 
 コンテナは UID/GID 1000 で動く。異なる場合は `HOST_UID` / `HOST_GID` を環境変数で渡す。
@@ -190,11 +192,78 @@ CPU だけで動き、1 回 5 分ほどかかる。
 試聴した音は 39 本しかなく、独立でもない（第 4 回は第 3 回の 1 つの音の加工）。
 感想は 1 人が、どの音かを知った状態で付けたもので、盲検ではない。
 
+### 実録音との比較（周期ごとの特徴量）
+
+実録音のおならの特徴量の分布を取り、うちの音がその中のどこに入るかを見た（[#4](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/issues/4) の 3 節）。
+数値と図は、コミット 6d0b95b で実行したもの（[docs/likeness/features/](docs/likeness/features/)）。
+2 回実行して、表、要約、図がバイト単位で一致することを確かめた。
+
+```bash
+docker compose run --rm score python3 scripts/check_features.py    # 測り方の確かめ（合成音）
+docker compose run --rm score python3 scripts/compare_features.py  # 実録音とうちの音の比較（約 20 秒）
+```
+
+![実録音のおならと、うちの音の特徴量。灰色の帯は実録音の 10〜90% 点と 25〜75% 点](docs/likeness/features/features.svg)
+
+**実録音の選び方。**
+FSD50K eval のおなら 97 本を、投稿者の文（題、説明、タグ）だけで 3 つに分けた（[一覧と根拠の語句](docs/likeness/fsd50k_eval_fart_clips.csv)）。
+音は聴かず、特徴量も見ずに分けた。
+
+| 分類 | 本数 | 例 |
+|---|---|---|
+| `real`（本物と述べている） | 32 | "my fart"、"I ate too much curry and got gas" |
+| `unstated`（何も述べていない） | 44 | "A quick fart."、"indoor fart" |
+| `not_real`（別の作り方、加工） | 21 | "Made by mouth"、"fart loop"、"Just kidding..." |
+
+声や笑いなど、ほかのラベルも付いたクリップは、どの集合からも外した。
+主な集合は `real` の 27 本（52 イベント）、選別への感度を見る集合は `real` と `unstated` の 68 本（132 イベント）である。
+
+**測り方。**
+パルスを 1 つずつ見つけ、隣り合う周期の差から揺らぎを出す（[`src/cycle_metrics.py`](src/cycle_metrics.py)）。
+自己相関による音程（[`src/audio_metrics.py`](src/audio_metrics.py)）は、不規則なパルス列で外れる。試聴した段階 2 の音では、設定 110 Hz に対して 73 Hz や 47 Hz と出ていた。新しい測り方では 109 Hz と出る。
+
+- 周期の速さ: 周期の中央値の逆数
+- 音程の変化: イベントの最初から最後までの変化（半音）
+- 周期の揺らぎ: 隣り合う周期の差の平均を、周期の平均で割った値
+- 振幅の揺らぎ: 隣り合うパルスの大きさの差の平均を、大きさの平均で割った値
+
+揺らぎの大きさがわかっている合成音で確かめた（[`scripts/check_features.py`](scripts/check_features.py)、基準は実録音に掛ける前に決めた）。
+周期の速さ、周期の揺らぎ、振幅の揺らぎ、音程の変化は、雑音（SN 比 20 dB）や 4 kHz の低域通過を掛けても、93〜100% の音で基準の誤差に収まった。
+雑音だけの音は、20 本すべてを「測れない」と判定した。
+**直接音と同じ大きさの残響の中では、周期の揺らぎを 0.03〜0.2 大きく見積もる。** この条件では基準を満たしていない（直接音より 10 dB 小さい残響なら、78〜92% の音で収まる）。そういう音は、隣り合う周期の波形の一致度が下がるので、一致度の中央値が 0.9 に届かない音を「測れない」として外している。
+
+**結果。**
+帯は 10〜90% 点、かっこの中は中央値である。
+
+| 特徴量 | 実録音 `real` | `real` + `unstated` | うちの音（周期 ±20%、開き ±30%、19 本） | 読み |
+|---|---|---|---|---|
+| 測れたイベント | 16 / 52 | 45 / 132 | 19 / 19 | |
+| 周期の揺らぎ | 0.017〜0.15（0.060） | 0.025〜0.17（0.063） | 0.10〜0.12 | **範囲に入る**（19 本中 18 本が 25〜75% 点の間） |
+| 振幅の揺らぎ | 0.05〜0.15（0.11） | 0.055〜0.20（0.13） | 0.25〜0.41 | **範囲の上に出る**（19 本すべて。90% 点の約 2 倍） |
+| 周期の速さ（Hz） | 104〜423（210） | 74〜355（151） | 89〜109 | 下の端。`real` では 14 本が範囲の下、`unstated` を足すと範囲に入る（選別に左右される） |
+| 音程の変化（半音） | -7.9〜+7.1（-2.4） | -7.9〜+8.9（-0.1） | -8 の設定の 14 本は -8.2〜-6.7 | 下の端（10% 点の前後） |
+| 長さ（秒） | 0.09〜1.2（0.27） | 0.10〜1.3（0.30） | 0.35、0.80 | 範囲に入る |
+| スペクトル重心（Hz） | 213〜3600（1060） | 116〜2810（824） | 217〜815 | 範囲の下のほう |
+
+- **M2 の「周期 ±20%」は、測った値で 0.10 になり、実録音の範囲に入る。** 設定値より小さいのは、音になるのが隙間の閉じる瞬間で、その間隔は前後の周期をまぜた値になるためである
+- **M2 の「開き ±30%」は、測った値で約 0.3 になり、実録音より大きい。** 測れた実録音の最大は、`real` の 16 イベントで 0.20 である。`unstated` を足した 45 イベントでも、0.25 を超えるのは 2 つしか無い
+- **規則正しい音（±3%、14 本）は、どちらの揺らぎも実録音の下に出る。** 周期の揺らぎは中央値 0.016 で、11 本が実録音の 10% 点（0.017）より小さい。振幅の揺らぎは 0.02〜0.06 で、12 本が 10% 点（0.05）より小さい。14 本のうち 13 本は、試聴で段階 0（ブザー、電子音）だった
+- **揺らぎが実録音の範囲に入るだけでは、おならに聞こえない。** `mild`（±10%、±15%）は周期の揺らぎ 0.051、振幅の揺らぎ 0.14 で、どちらも実録音の範囲に入るが、試聴の感想は「電子音」（段階 0）だった。1 本だけの観察である
+- 実録音の音程が下がるのは、`real` で 16 イベント中 11、`unstated` を足すと 45 中 25 である。決まった向きがあるとは言えない
+
+**注意。**
+
+- **結論は暫定である。** 主な集合で測れたのは 16 イベントで、実行の前に決めた目安の 30 に届かない。dev（おなら 533 本）を足せば増やせる
+- **測れたのは、周期のきれいな実録音だけである。** `real` の 52 イベントのうち 36 は測れなかった。その中には、目で見るとパルス列だが形のそろわないものもある。荒れたおならの揺らぎは、この表より大きい可能性がある
+- **「測れる」の判定は、実録音に 1 回掛けた後で厳しくした。** 最初の判定では、M1 の固定スリットの雑音が「周期の揺らぎ 0.38 のパルス列」として通った。合成音で調べると、一致度が 0.9 より下では値が当てにならなかった（正しいのは 5〜40%）ので、0.9 を条件に足した。最初の判定では、`real` で測れたのは 31 イベント、周期の揺らぎは 0.027〜0.38（中央値 0.18）、振幅の揺らぎは 0.06〜0.36（0.15）で、M2 の振幅の揺らぎは範囲の上の端だった
+- うちの 19 本は独立ではない。壁の動きは数通りで、残りはその加工である
+- 「本物」は投稿者の言い分で、確かめていない
+
 ## Data credits
 
 リポジトリに入れているのは、採点の数値、図、クリップの ID と各クリップのライセンスだけで、音声は再配布していない。
 
-- **FSD50K**（全体は [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。各クリップは CC0、CC BY、CC BY-NC、CC Sampling+ のどれかで、[docs/likeness/](docs/likeness/) の `events.csv` の `license` 列に載せた）。音声から判定器の出力と特徴量を計算した。音声そのものは改変も再配布もしていない
+- **FSD50K**（全体は [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。各クリップは CC0、CC BY、CC BY-NC、CC Sampling+ のどれかで、[docs/likeness/](docs/likeness/) の `events.csv` と [`fsd50k_eval_fart_clips.csv`](docs/likeness/fsd50k_eval_fart_clips.csv) の `license` 列に載せた）。`fsd50k_eval_fart_clips.csv` の `evidence` 列は、FSD50K のメタデータにある投稿者の題、説明、タグからの短い引用で、`uploader` 列が投稿者である。音声から判定器の出力と特徴量を計算した。音声そのものは改変も再配布もしていない
   > Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font, Xavier Serra. "FSD50K: an Open Dataset of Human-Labeled Sound Events", arXiv 2020. [doi:10.5281/zenodo.4060432](https://doi.org/10.5281/zenodo.4060432)
 - **PANNs の学習済みの重み**（`Cnn14_mAP=0.431.pth`、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)、[doi:10.5281/zenodo.3987831](https://doi.org/10.5281/zenodo.3987831)）。改変せずに使った
   > Qiuqiang Kong, Yin Cao, Turab Iqbal, Yuxuan Wang, Wenwu Wang, and Mark D. Plumbley. "PANNs: Large-scale pretrained audio neural networks for audio pattern recognition." IEEE/ACM Transactions on Audio, Speech, and Language Processing 28 (2020): 2880-2894.
