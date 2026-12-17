@@ -28,3 +28,30 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  # Scores sounds against public recordings; see scripts/score_likeness.py.
+  # data/ holds symlinks to the NAS, so mount the NAS at the same path with a
+  # local docker-compose.override.yml (not committed).
+  score:
+    build:
+      context: .
+      dockerfile: Dockerfile.score
+    image: fart-lbm-sim-score:latest
+    init: true
+    working_dir: /workspace
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      MPLBACKEND: Agg
+      MPLCONFIGDIR: /tmp/matplotlib
+      NUMBA_CACHE_DIR: /tmp/numba
+      PYTHONPATH: /workspace/src
+      PYTHONDONTWRITEBYTECODE: "1"
+      GIT_COMMIT: "${GIT_COMMIT:-unknown}"
+    volumes:
+      - ./src:/workspace/src:ro
+      - ./scripts:/workspace/scripts:ro
+      - ./sounds:/workspace/sounds:ro
+      - ./docs:/workspace/docs
+      - ./outputs:/workspace/outputs
+      - ./data:/workspace/data

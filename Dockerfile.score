@@ -1,0 +1,21 @@
+# Image for scoring sounds with a pretrained audio classifier (CPU only).
+# Kept apart from the simulation image so that PyTorch does not bloat it.
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:${PATH}
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.14 /uv /usr/local/bin/uv
+RUN uv venv --python 3.11 ${VIRTUAL_ENV}
+
+COPY requirements-score.txt /tmp/requirements-score.txt
+RUN uv pip install --no-cache --torch-backend cpu -r /tmp/requirements-score.txt
+
+WORKDIR /workspace
