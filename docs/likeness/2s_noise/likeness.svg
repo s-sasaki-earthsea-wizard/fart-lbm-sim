@@ -5747,8 +5747,8 @@ L 708.458388 31.922344
    </g>
   </g>
   <g id="text_25">
-   <!-- Listening-test sounds and FSD50K, window 2 s, pad noise, commit 619938f -->
-   <g transform="translate(171.365625 15.086437) scale(0.1 -0.1)">
+   <!-- Listening-test sounds and FSD50K, window 2 s, pad noise, commit f9c35f7 -->
+   <g transform="translate(173.21875 15.086437) scale(0.1 -0.1)">
     <defs>
      <path id="DejaVuSans-2f" d="M 628 4666 
 L 1259 4666 
@@ -5787,6 +5787,16 @@ Q 1534 4250 1286 3958
 Q 1038 3666 1038 3163 
 Q 1038 2656 1286 2365 
 Q 1534 2075 1959 2075 
+z
+" transform="scale(0.015625)"/>
+     <path id="DejaVuSans-1a" d="M 525 4666 
+L 3525 4666 
+L 3525 4397 
+L 1831 0 
+L 1172 0 
+L 2766 4134 
+L 525 4134 
+L 525 4666 
 z
 " transform="scale(0.015625)"/>
     </defs>
@@ -5854,13 +5864,13 @@ z
     <use xlink:href="#DejaVuSans-4c" transform="translate(3256.96875 0)"/>
     <use xlink:href="#DejaVuSans-57" transform="translate(3284.75 0)"/>
     <use xlink:href="#DejaVuSans-3" transform="translate(3323.953125 0)"/>
-    <use xlink:href="#DejaVuSans-19" transform="translate(3355.734375 0)"/>
-    <use xlink:href="#DejaVuSans-14" transform="translate(3419.359375 0)"/>
-    <use xlink:href="#DejaVuSans-1c" transform="translate(3482.984375 0)"/>
-    <use xlink:href="#DejaVuSans-1c" transform="translate(3546.609375 0)"/>
-    <use xlink:href="#DejaVuSans-16" transform="translate(3610.234375 0)"/>
-    <use xlink:href="#DejaVuSans-1b" transform="translate(3673.859375 0)"/>
-    <use xlink:href="#DejaVuSans-49" transform="translate(3737.484375 0)"/>
+    <use xlink:href="#DejaVuSans-49" transform="translate(3355.734375 0)"/>
+    <use xlink:href="#DejaVuSans-1c" transform="translate(3390.9375 0)"/>
+    <use xlink:href="#DejaVuSans-46" transform="translate(3454.5625 0)"/>
+    <use xlink:href="#DejaVuSans-16" transform="translate(3509.546875 0)"/>
+    <use xlink:href="#DejaVuSans-18" transform="translate(3573.171875 0)"/>
+    <use xlink:href="#DejaVuSans-49" transform="translate(3636.796875 0)"/>
+    <use xlink:href="#DejaVuSans-1a" transform="translate(3672 0)"/>
    </g>
   </g>
   <g id="text_26">

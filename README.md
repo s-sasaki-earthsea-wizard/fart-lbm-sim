@@ -135,7 +135,7 @@ docker compose run --rm sim python3 scripts/check_m2.py   # 動く壁
 ## おならっぽさの採点（M3 の前の準備）
 
 試聴した音を、公開データの実際のおならの録音と、AudioSet で学習した判定器で比べた（[ADR-0007](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0007-Fart-Likeness-Score)、[#4](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/issues/4)）。
-数値と図は、コミット 619938f で実行したもの（[docs/likeness/](docs/likeness/)）。
+数値と図は、コミット f9c35f7 で実行したもの（[docs/likeness/](docs/likeness/)）。
 
 ```bash
 ./scripts/fetch_fsd50k.sh   # FSD50K eval（約 6.3 GB）と判定器の重みを data/ へ。先に data/ の symlink を作る
