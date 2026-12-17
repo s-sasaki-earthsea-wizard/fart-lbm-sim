@@ -30,6 +30,9 @@ GROUPS = {  # FSD50K label -> name of the control group
 }
 OTHER_CLIPS = 300  # random clips of any other class
 MAX_EVENTS_PER_CLIP = 5
+FEATURES = [
+    "duration_s", "pulse_modulation", "periodicity", "pitch_hz", "crest_factor", "centroid_hz",
+]  # fmt: skip
 # Words in the uploader's text that suggest the sound is not a real fart.
 IMITATION_WORDS = (
     "mouth", "hand", "armpit", "cushion", "whoopee", "whoopie", "balloon", "synth",
@@ -119,8 +122,8 @@ def collect_events(rng: np.random.Generator) -> list[dict]:
 def summarise(events: list[dict], key: str) -> dict:
     """Return the quantiles per group and the separations that matter."""
 
-    def values(select):
-        return [e[key] for e in events if select(e)]
+    def values(select):  # NaN (e.g. no pitch found) is left out
+        return [e[key] for e in events if select(e) and not np.isnan(e[key])]
 
     def quantiles(v):
         if not v:
@@ -276,6 +279,8 @@ def main() -> int:
         "reference_events": {"fart": int(is_fart.sum()), "all_real": int(real.sum())},
         "fart_score": summarise(events, "fart_score"),
         "fart_neighbours": summarise(events, "fart_neighbours"),
+        # Simple features; an AUC below 0.5 means the feature runs the other way.
+        "features": {key: summarise(events, key) for key in FEATURES},
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     plot(
