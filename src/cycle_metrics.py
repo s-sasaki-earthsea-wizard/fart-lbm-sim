@@ -19,6 +19,10 @@ FIRST_PEAK = 0.85  # the first match this close to the best one is taken
 MIN_MATCH = 0.5  # weaker matches are not counted as cycles
 MIN_CYCLES = 8
 MIN_SHARE = 0.6  # of the steps that must match, for the sound to count as pulsed
+# The usual match of a sound that counts as pulsed. On sounds of known jitter the
+# result is right for 79-97 % of the sounds above 0.9 and for 5-40 % below; a
+# room or noise then adds 0.03 to 0.2 to the jitter (scripts/check_features.py).
+USUAL_MATCH = 0.9
 BURST_HZ = 20.0  # slower changes of the loudness are not bursts
 BURST_DEPTH = 0.28  # least variation of the loudness, relative to its mean, to look for bursts
 BURST_SCALES = (1, 2, 4, 8)  # the loudness is averaged over these multiples of the period
@@ -195,8 +199,9 @@ def cycles(x: np.ndarray, rate: int) -> dict:
 def measure_cycles(x: np.ndarray, rate: int) -> dict:
     """Return the cycle-by-cycle features of one sound event.
 
-    ``pulsed`` is 0 if too few cycles match their neighbours; the features are
-    then NaN, because the positions of the pulses mean nothing.
+    ``pulsed`` is 0 if the cycles do not match their neighbours well enough; the
+    features are then NaN, because the positions of the pulses cannot be trusted.
+    Such a sound may be noise, a rough pulse train or a recording in a loud room.
     """
     nan = float("nan")
     out = {"pulsed": 0, "cycles": 0, "cycle_match": nan, "f0_hz": nan, "glide_st": nan,
@@ -208,7 +213,7 @@ def measure_cycles(x: np.ndarray, rate: int) -> dict:
     good = match >= MIN_MATCH
     out["cycles"] = int(good.sum())
     out["cycle_match"] = float(np.median(match))
-    if good.sum() < MIN_CYCLES or good.mean() < MIN_SHARE:
+    if good.sum() < MIN_CYCLES or good.mean() < MIN_SHARE or out["cycle_match"] < USUAL_MATCH:
         return out
     out["pulsed"] = 1
     out["f0_hz"] = float(1.0 / np.median(periods[good]))
