@@ -181,16 +181,16 @@ def plot(events: list[dict], summary: dict, path: Path, title: str) -> None:
     """Draw six features of every event, by set, over the range of the real recordings."""
     matplotlib.rcParams["svg.hashsalt"] = "fart-lbm-sim"
     rng = np.random.default_rng(1)  # vertical jitter only
-    panels = [
-        ("duration_s", "duration (s)", True),
-        ("f0_hz", "cycle rate (Hz)", True),
-        ("glide_st", "glide over the event (semitones)", False),
-        ("jitter", "jitter: change of the period, cycle to cycle", True),
-        ("shimmer", "shimmer: change of the size, cycle to cycle", True),
-        ("centroid_hz", "spectral centroid (Hz)", True),
+    panels = [  # (feature, label, ticks of a logarithmic axis or None for a linear one)
+        ("duration_s", "duration (s)", [0.05, 0.1, 0.2, 0.5, 1, 2, 5]),
+        ("f0_hz", "cycle rate (Hz)", [30, 50, 100, 200, 500]),
+        ("glide_st", "glide over the event (semitones)", None),
+        ("jitter", "jitter: change of the period, cycle to cycle", [0.001, 0.01, 0.03, 0.1, 0.3]),
+        ("shimmer", "shimmer: change of the size, cycle to cycle", [0.02, 0.05, 0.1, 0.2, 0.5]),
+        ("centroid_hz", "spectral centroid (Hz)", [10, 100, 1000, 10000]),
     ]
     fig, axes = plt.subplots(2, 3, figsize=(13, 7.4), sharey=True)
-    for ax, (key, label, log) in zip(axes.flat, panels):
+    for ax, (key, label, ticks) in zip(axes.flat, panels):
         reference = summary["sets"]["real"]["features"][key]
         if reference:
             ax.axvspan(reference["p10"], reference["p90"], color="#000000", alpha=0.08, lw=0)
@@ -202,8 +202,10 @@ def plot(events: list[dict], summary: dict, path: Path, title: str) -> None:
             ax.scatter(values, y, s=12, color=colour, alpha=0.6, linewidths=0)
             if len(values):
                 ax.plot([np.median(values)] * 2, [-k - 0.35, -k + 0.35], color=colour, lw=2)
-        if log:
+        if ticks:
             ax.set_xscale("log")
+            ax.set_xticks(ticks, [f"{tick:g}" for tick in ticks])
+            ax.minorticks_off()
         ax.set_xlabel(label)
         ax.grid(axis="x", alpha=0.3)
     labels = [
@@ -223,7 +225,6 @@ def plot(events: list[dict], summary: dict, path: Path, title: str) -> None:
     )  # fmt: skip
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.savefig(path, metadata={"Date": None})
-    fig.savefig(path.with_suffix(".png"), dpi=110, metadata={"Software": None})
     plt.close(fig)
 
 
