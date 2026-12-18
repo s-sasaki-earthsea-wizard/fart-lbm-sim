@@ -377,13 +377,13 @@ def plot(events: list[dict], rows: list[tuple], summary: dict, path: Path, title
     rng = np.random.default_rng(1)  # vertical jitter only
     panels = [  # (feature, label, ticks of a logarithmic axis or None for a linear one)
         ("duration_s", "duration (s)", [0.05, 0.1, 0.2, 0.5, 1, 2, 5]),
-        ("f0_hz", "cycle rate (Hz)", [30, 50, 100, 200, 500]),
+        ("f0_hz", "cycle rate (Hz)", [30, 50, 100, 200, 500, 1000]),
         ("glide_st", "glide over the event (semitones)", None),
         ("jitter", "jitter: change of the period, cycle to cycle", [0.001, 0.01, 0.03, 0.1, 0.3]),
         ("shimmer", "shimmer: change of the size, cycle to cycle", [0.02, 0.05, 0.1, 0.2, 0.5]),
         ("centroid_hz", "spectral centroid (Hz)", [10, 100, 1000, 10000]),
     ]
-    fig, axes = plt.subplots(2, 3, figsize=(13, 2.5 + 0.7 * len(rows)), sharey=True)
+    fig, axes = plt.subplots(2, 3, figsize=(14, 2.4 + 0.8 * len(rows)), sharey=True)
     for ax, (key, label, ticks) in zip(axes.flat, panels):
         reference = summary["sets"]["real"]["features"][key]
         if reference:
@@ -406,9 +406,9 @@ def plot(events: list[dict], rows: list[tuple], summary: dict, path: Path, title
     labels = []
     for key, label, _, _ in rows:
         counts = summary["sets"][key]
-        labels.append(f"{label}\n{counts['pulsed']} of {counts['events']} events with cycles")
+        labels.append(f"{label}\ncycles in {counts['pulsed']} of {counts['events']} events")
         if "uploaders" in counts:
-            labels[-1] += f",\n{counts['pulsed_uploaders']} of {counts['uploaders']} uploaders"
+            labels[-1] += f", {counts['pulsed_uploaders']} of {counts['uploaders']} uploaders"
     for row in axes:
         row[0].set_yticks([-k for k in range(len(rows))], labels, fontsize=8)
     fig.suptitle(title, fontsize=10)
