@@ -2,7 +2,7 @@
 
   1. Pulse trains of two generators: the rate, the jitter, the shimmer and the
      glide come out as they were put in.
-  2. The same after noise, a low-pass filter and reverberation.
+  2. The same after noise, a low-pass filter, reverberation and MP3 coding.
   3. Noise bursts are not taken for pulse trains.
 
 Usage: python3 scripts/check_features.py [--verbose]
@@ -14,14 +14,20 @@ fixed before the features were computed for any recording (issue #4).
 Known limit, reported but not counted: in a room as loud as the direct sound
 the jitter comes out too large. The criterion was not relaxed; a weaker room
 ("close reverb", added after that result) is reported next to it.
+
+MP3 coding at a low bit rate was added after the development set of FSD50K
+had been measured: many of its clips were uploaded as MP3. It is held to the
+criterion of the other poor recordings, which was not changed.
 Exits with a non-zero status if a check fails.
 """
 
 import argparse
+import io
 import itertools
 import sys
 
 import numpy as np
+import soundfile as sf
 from scipy import signal
 
 from aperture_model import ApertureConfig, simulate
@@ -109,6 +115,14 @@ def degrade(x: np.ndarray, kind: str, rng: np.random.Generator) -> np.ndarray:
         return x + level * wet * x.std() / wet.std()
     if kind == "lowpass":
         return signal.sosfiltfilt(signal.butter(4, 4000.0, fs=RATE, output="sos"), x)
+    if kind == "mp3":  # coded once at about 52 kbit/s, as a poor upload, and decoded
+        buffer = io.BytesIO()
+        sf.write(
+            buffer, 0.5 * x / np.abs(x).max(), RATE, format="MP3", subtype="MPEG_LAYER_III",
+            compression_level=0.93, bitrate_mode="CONSTANT",
+        )  # fmt: skip
+        buffer.seek(0)
+        return sf.read(buffer)[0]
     raise ValueError(kind)
 
 
@@ -125,7 +139,7 @@ def noise_bursts() -> list[np.ndarray]:
     return bursts
 
 
-KINDS = ("clean", "noise", "lowpass", "close reverb", "reverb")
+KINDS = ("clean", "noise", "lowpass", "mp3", "close reverb", "reverb")
 KNOWN_LIMITS = ("close reverb", "reverb")
 
 
