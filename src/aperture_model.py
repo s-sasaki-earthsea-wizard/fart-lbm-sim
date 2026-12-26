@@ -39,6 +39,9 @@ class ApertureConfig:
         min_opening_mm: Narrowest opening; 0 closes the slit completely.
         period_jitter: Standard deviation of the cycle length, relative.
         opening_jitter: Standard deviation of the widest opening, relative.
+        rate_wander_semitones: Standard deviation of a slow random change of the rate.
+        rate_wander_ms: Time over which the slow change is correlated.
+        missed_share: Share of the cycles in which the slit stays closed.
         pressure_pa: Pressure across the slit.
         attack_ms: Rise time of the pressure.
         release_ms: Fall time of the pressure.
@@ -60,6 +63,9 @@ class ApertureConfig:
     min_opening_mm: float = 0.0
     period_jitter: float = 0.03
     opening_jitter: float = 0.03
+    rate_wander_semitones: float = 0.0
+    rate_wander_ms: float = 100.0
+    missed_share: float = 0.0
     pressure_pa: float = 2800.0
     attack_ms: float = 15.0
     release_ms: float = 60.0
@@ -76,18 +82,35 @@ class ApertureConfig:
             raise ValueError("min_opening_mm must be below max_opening_mm")
 
 
+def _wander(config: ApertureConfig) -> tuple[np.ndarray, np.ndarray]:
+    """Return times in s and the slow random change of the rate in semitones."""
+    step = config.rate_wander_ms * 1e-3 / 10.0
+    n = int(config.duration_ms * 1e-3 / step) + 2
+    kernel = np.exp(-0.5 * (np.arange(-30, 31) / 10.0) ** 2)
+    noise = np.random.default_rng([config.seed, 2]).standard_normal(n + len(kernel) - 1)
+    smooth = np.convolve(noise, kernel / np.sqrt((kernel**2).sum()), "valid")
+    return np.arange(n) * step, config.rate_wander_semitones * smooth
+
+
 def cycle_series(config: ApertureConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the start and the length in s and the relative widest opening of every cycle."""
-    rng = np.random.default_rng(config.seed)
+    # The slow change and the missed cycles have random numbers of their own, so
+    # that the other cycles stay the same when they are switched on.
+    rng, missed = np.random.default_rng(config.seed), np.random.default_rng([config.seed, 3])
     duration = config.duration_ms * 1e-3
+    times, wander = _wander(config)
     starts, periods, peaks = [], [], []
     start = 0.0
     while start < duration:
         pitch = config.frequency_hz * 2.0 ** (config.glide_semitones / 12.0 * start / duration)
+        if config.rate_wander_semitones:
+            pitch *= 2.0 ** (np.interp(start, times, wander) / 12.0)
         jitter, size = np.clip(rng.standard_normal(2), -2.5, 2.5)
         starts.append(start)
         periods.append(max(0.2, 1.0 + config.period_jitter * jitter) / pitch)
         peaks.append(max(0.0, 1.0 + config.opening_jitter * size))
+        if missed.uniform() < config.missed_share:
+            peaks[-1] = 0.0
         start += periods[-1]
     return np.array(starts), np.array(periods), np.array(peaks)
 
