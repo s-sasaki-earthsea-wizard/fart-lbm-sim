@@ -1,11 +1,14 @@
 """Verify the cycle-by-cycle features with sounds whose jitter is known.
 
-  1. Pulse trains of two generators: the rate, the jitter, the shimmer and the
-     glide come out as they were put in.
-  2. The same after noise, a low-pass filter, reverberation and MP3 coding.
-  3. Noise bursts are not taken for pulse trains.
+  1. The formulas give the right result for a series worked out by hand.
+  2. Pulse trains of two generators: the rate, the jitter, the shimmer, the
+     glide and the jumps come out as they were put in.
+  3. The same for sounds whose rate moves by a factor of two, that miss a pulse
+     now and then, or whose pulses are large and small in turn.
+  4. The same after noise, a low-pass filter, reverberation and MP3 coding.
+  5. Noise bursts are not taken for pulse trains.
 
-Usage: python3 scripts/check_features.py [--verbose]
+Usage: python3 scripts/check_features.py [--verbose] [--jobs N]
 
 The truth is not the setting of the generator but the series of periods and
 sizes that it actually made, put through the same formulas. The criteria were
@@ -18,12 +21,18 @@ the jitter comes out too large. The criterion was not relaxed; a weaker room
 MP3 coding at a low bit rate was added after the development set of FSD50K
 had been measured: many of its clips were uploaded as MP3. It is held to the
 criterion of the other poor recordings, which was not changed.
+
+The sounds of point 3 were added after the waveforms of real recordings had
+shown marks between the pulses. They are held to the criteria of the plain
+sounds, fixed before any of them was measured.
 Exits with a non-zero status if a check fails.
 """
 
 import argparse
 import io
 import itertools
+import multiprocessing
+import os
 import sys
 
 import numpy as np
@@ -32,7 +41,7 @@ from scipy import signal
 
 from aperture_model import ApertureConfig, simulate
 from audio_synth import AudioConfig, condition, flow_derivative, resample
-from cycle_metrics import _glide, measure_cycles
+from cycle_metrics import _glide, measure_cycles, period_changes
 
 RATE = 48000
 RATES_HZ = [50.0, 110.0, 200.0, 300.0]
@@ -42,6 +51,11 @@ DURATIONS_MS = [350.0, 800.0]
 GLIDES_ST = [0.0, -8.0]
 SEEDS = [0, 1, 2]
 OVERSAMPLING = 8  # of the simple generator, to place the pulses between samples
+# The rate of a drifting sound moves by a factor of two, within a tenth of the
+# sound around this point, so that most cycles are far from the last (or first) ones.
+DRIFT_AT, DRIFT_LENGTH = 0.6, 0.1
+MISSED_EVERY = 12  # one pulse in so many is left out
+SMALL = 0.5  # size of every other pulse of an alternating sound
 
 # Criteria: (tolerance, share of the cases that must be within it)
 RATE_TOLERANCE, RATE_SHARE = 0.05, 0.9
@@ -50,6 +64,8 @@ SHIMMER_FLOOR, SHIMMER_RELATIVE, SHIMMER_SHARE = 0.03, 0.25, 0.9
 GLIDE_TOLERANCE_ST, GLIDE_SHARE = 1.5, 0.9
 DEGRADED_FLOOR, DEGRADED_RELATIVE, DEGRADED_SHARE = 0.02, 0.35, 0.8
 PULSED_SHARE = 0.9
+JUMP_FLOOR, JUMP_RELATIVE, JUMP_SHARE = 0.05, 0.25, 0.9
+RANGE_TOLERANCE, RANGE_SHARE = 0.1, 0.9
 
 
 def truth(times: np.ndarray, sizes: np.ndarray | None) -> dict:
@@ -57,23 +73,61 @@ def truth(times: np.ndarray, sizes: np.ndarray | None) -> dict:
     periods = np.diff(times)
     out = {
         "f0_hz": float(1.0 / np.median(periods)),
-        "jitter": float(np.abs(np.diff(periods)).mean() / periods.mean()),
         "glide_st": _glide((times[:-1] + times[1:]) / 2, 12 * np.log2(1.0 / periods)),
         "shimmer": float("nan"),
+        **period_changes(periods),
     }
     if sizes is not None:
         out["shimmer"] = float(np.abs(np.diff(sizes)).mean() / sizes.mean())
     return out
 
 
+def rate_at(case: dict, share: float) -> float:
+    """Return the rate in Hz after this share of the duration."""
+    if case["shape"] == "drift":
+        moved = np.clip((share - DRIFT_AT) / DRIFT_LENGTH + 0.5, 0.0, 1.0)
+        return case["rate_hz"] * 2.0 ** (case["direction"] * (moved - 0.5))
+    return case["rate_hz"] * 2.0 ** (case["glide_st"] / 12.0 * share)
+
+
+def cycle_series(case: dict, seed: int, start: float, end: float, least: float) -> tuple:
+    """Return the start, the length and the relative size of every cycle of a sound.
+
+    Args:
+        case: Settings of the sound.
+        seed: Seed of the random numbers.
+        start: Time of the first cycle in s.
+        end: No cycle starts after this time in s.
+        least: Smallest size before the pulses are left out or made smaller.
+    """
+    rng, duration = np.random.default_rng(seed), case["duration_ms"] * 1e-3
+    starts, periods, sizes = [], [], []
+    while start < end:
+        jitter, size = np.clip(rng.standard_normal(2), -2.5, 2.5)
+        starts.append(start)
+        periods.append(
+            max(0.2, 1.0 + case["period_jitter"] * jitter) / rate_at(case, start / duration)
+        )
+        sizes.append(max(least, 1.0 + case["size_jitter"] * size))
+        start += periods[-1]
+    sizes = np.array(sizes)
+    if case["shape"] == "alternate":
+        sizes[1::2] *= SMALL
+    if case["shape"] == "missed":  # never two in a row, nor the first or last two
+        missed = []
+        for k in np.random.default_rng(seed + 5000).permutation(np.arange(2, len(sizes) - 2)):
+            if len(missed) < max(1, round(len(sizes) / MISSED_EVERY)):
+                if all(abs(k - other) > 1 for other in missed):
+                    missed.append(k)
+        sizes[missed] = 0.0
+    return np.array(starts), np.array(periods), sizes
+
+
 def aperture_sound(case: dict) -> tuple[np.ndarray, dict]:
     """Make a sound with the model of milestone 2; the pulses are the closings of the slit."""
-    config = ApertureConfig(
-        duration_ms=case["duration_ms"], frequency_hz=case["rate_hz"],
-        glide_semitones=case["glide_st"], period_jitter=case["period_jitter"],
-        opening_jitter=case["size_jitter"], seed=case["seed"],
-    )  # fmt: skip
-    dt, h, flow = simulate(config, RATE)
+    config = ApertureConfig(duration_ms=case["duration_ms"])
+    series = cycle_series(case, case["seed"], 0.0, case["duration_ms"] * 1e-3, 0.0)
+    dt, h, flow = simulate(config, RATE, series)
     audio = AudioConfig(sample_rate=RATE, skip_ms=0.0)
     x = condition(resample(flow_derivative(flow, dt), dt, audio), audio)
     closings = np.flatnonzero((h[:-1] > 0.0) & (h[1:] == 0.0)) * dt
@@ -82,23 +136,19 @@ def aperture_sound(case: dict) -> tuple[np.ndarray, dict]:
 
 def simple_sound(case: dict) -> tuple[np.ndarray, dict]:
     """Make impulses at known times and of known sizes, each ringing in two resonances."""
-    rng = np.random.default_rng(1000 + case["seed"])
     duration, fine = case["duration_ms"] * 1e-3, RATE * OVERSAMPLING
-    times, sizes, t = [], [], 0.01
-    while t < duration - 0.01:
-        rate = case["rate_hz"] * 2.0 ** (case["glide_st"] / 12.0 * t / duration)
-        jitter, size = np.clip(rng.standard_normal(2), -2.5, 2.5)
-        level = np.sin(0.5 * np.pi * min(1.0, t / 0.015, (duration - t) / 0.06)) ** 2
-        times.append(round(t * fine) / fine)
-        sizes.append(level * max(0.05, 1.0 + case["size_jitter"] * size))
-        t += max(0.2, 1.0 + case["period_jitter"] * jitter) / rate
+    times, _, sizes = cycle_series(case, 1000 + case["seed"], 0.01, duration - 0.01, 0.05)
+    level = np.sin(
+        0.5 * np.pi * np.minimum(1.0, np.minimum(times / 0.015, (duration - times) / 0.06))
+    )
+    times, sizes = (np.round(times * fine) / fine)[sizes > 0.0], (level**2 * sizes)[sizes > 0.0]
     train = np.zeros(int(duration * fine))
-    train[np.round(np.array(times) * fine).astype(int)] = sizes
+    train[np.round(times * fine).astype(int)] = sizes
     tail = np.arange(int(0.02 * fine)) / fine
     ring = np.exp(-tail / 1.5e-3) * np.sin(2 * np.pi * 600.0 * tail)
     ring += 0.5 * np.exp(-tail / 1.0e-3) * np.sin(2 * np.pi * 1500.0 * tail)
     x = signal.resample_poly(signal.fftconvolve(train, ring), 1, OVERSAMPLING)
-    return x, truth(np.array(times), np.array(sizes))
+    return x, truth(times, sizes)
 
 
 def degrade(x: np.ndarray, kind: str, rng: np.random.Generator) -> np.ndarray:
@@ -141,30 +191,61 @@ def noise_bursts() -> list[np.ndarray]:
 
 KINDS = ("clean", "noise", "lowpass", "mp3", "close reverb", "reverb")
 KNOWN_LIMITS = ("close reverb", "reverb")
+GENERATORS = {"aperture model": aperture_sound, "simple pulses": simple_sound}
+SHAPES = {
+    "plain": "",
+    "drift": ", the rate moving by a factor of two",
+    "missed": ", missing a pulse now and then",
+    "alternate": ", large and small pulses in turn",
+}
 
 
-def run(generator, verbose: bool) -> dict[str, list[dict]]:
-    """Measure every case of one generator, clean and degraded."""
-    results = {kind: [] for kind in KINDS}
-    grid = itertools.product(RATES_HZ, PERIOD_JITTERS, SIZE_JITTERS, DURATIONS_MS, GLIDES_ST, SEEDS)
-    for rate_hz, period_jitter, size_jitter, duration_ms, glide_st, seed in grid:
-        case = {"rate_hz": rate_hz, "period_jitter": period_jitter, "size_jitter": size_jitter,
-                "duration_ms": duration_ms, "glide_st": glide_st, "seed": seed}  # fmt: skip
-        clean, expected = generator(case)
-        for kind in KINDS:
-            x = clean if kind == "clean" else degrade(clean, kind, np.random.default_rng(seed))
-            measured = measure_cycles(x, RATE)
-            results[kind].append({**case, "true": expected, "got": measured})
-            if verbose:
-                print(
-                    f"  {kind:<12} {rate_hz:5.0f} Hz j{period_jitter:.2f} s{size_jitter:.2f} "
-                    f"{duration_ms:4.0f} ms {glide_st:3.0f} st #{seed}: pulsed {measured['pulsed']} "
-                    f"f0 {measured['f0_hz']:6.1f}/{expected['f0_hz']:6.1f} "
-                    f"jitter {measured['jitter']:.3f}/{expected['jitter']:.3f} "
-                    f"shimmer {measured['shimmer']:.3f}/{expected['shimmer']:.3f} "
-                    f"glide {measured['glide_st']:5.1f}/{expected['glide_st']:5.1f} "
-                    f"match {measured['cycle_match']:.2f}"
-                )  # fmt: skip
+def cases(shape: str) -> list[dict]:
+    """Return the settings of every sound of one shape."""
+    glides = GLIDES_ST if shape == "plain" else [0.0]
+    directions = [-1, 1] if shape == "drift" else [0]
+    keys = ("rate_hz", "period_jitter", "size_jitter", "duration_ms", "glide_st", "direction",
+            "seed")  # fmt: skip
+    grid = itertools.product(
+        RATES_HZ, PERIOD_JITTERS, SIZE_JITTERS, DURATIONS_MS, glides, directions, SEEDS
+    )
+    return [{"shape": shape, **dict(zip(keys, values))} for values in grid]
+
+
+def measure_case(task: tuple[str, dict]) -> dict:
+    """Make one sound and measure it, clean and degraded."""
+    name, case = task
+    clean, expected = GENERATORS[name](case)
+    out = {**case, "true": expected, "got": {}}
+    # The two rooms are known limits; they are tried on the plain sounds only.
+    for kind in KINDS if case["shape"] == "plain" else KINDS[:-2]:
+        rng = np.random.default_rng(case["seed"])
+        out["got"][kind] = measure_cycles(
+            clean if kind == "clean" else degrade(clean, kind, rng), RATE
+        )
+    return out
+
+
+def describe(kind: str, r: dict) -> str:
+    """Return one line on one sound."""
+    got, true = r["got"], r["true"]
+    return (
+        f"  {kind:<12} {r['rate_hz']:4.0f} Hz j{r['period_jitter']:.2f} s{r['size_jitter']:.2f} "
+        f"{r['duration_ms']:4.0f} ms {r['glide_st']:3.0f} st {r['direction']:2d} #{r['seed']}: "
+        f"pulsed {got['pulsed']} match {got['cycle_match']:.2f}"
+        + "".join(f" {k} {got[k]:.3g}/{true[k]:.3g}" for k in true)
+    )
+
+
+def run(pool, name: str, shape: str, verbose: bool) -> dict[str, list[dict]]:
+    """Measure every sound of one generator and shape; the results are sorted by kind."""
+    measured = pool.map(measure_case, [(name, case) for case in cases(shape)], chunksize=4)
+    results = {
+        kind: [{**r, "got": r["got"][kind]} for r in measured] for kind in measured[0]["got"]
+    }
+    if verbose:
+        for kind, rows in results.items():
+            print("\n".join(describe(kind, r) for r in rows))
     return results
 
 
@@ -197,59 +278,101 @@ def by_jitter(results: list[dict]) -> str:
     return "measured/true jitter by setting " + ", ".join(parts)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--verbose", action="store_true", help="print every case")
-    args = parser.parse_args()
-    ok = True
+def check_formulas() -> bool:
+    """Compare the features of period changes with a series worked out by hand."""
+    # Twenty steady cycles, one of them missed, then ten at half the rate.
+    periods = np.array([1.0] * 10 + [2.0] + [1.0] * 9 + [2.0] * 10)
+    got = period_changes(periods)
+    # Three changes by 1 in 29 pairs. The local period is 1 around the first two
+    # and 1.5 where the rate halves. The mean period is 41 / 30.
+    expected = {
+        "jitter": 3 / 29 * 30 / 41, "jitter_median": 0.0, "jump_share": 3 / 29, "rate_range": 2.0,
+    }  # fmt: skip
+    return all(abs(got[key] - value) < 1e-12 for key, value in expected.items())
 
-    for name, generator in (("aperture model", aperture_sound), ("simple pulses", simple_sound)):
-        print(f"{name}, clean")
-        every = run(generator, args.verbose)
-        results = every["clean"]
-        print("  " + by_jitter(results))
-        value = share(results, lambda r: True)
-        ok &= report(value >= PULSED_SHARE, f"taken as pulsed: {value:.2f} (>= {PULSED_SHARE})")
-        value = share(
-            results, lambda r: abs(r["got"]["f0_hz"] / r["true"]["f0_hz"] - 1) <= RATE_TOLERANCE
-        )
-        ok &= report(
-            value >= RATE_SHARE, f"rate within {RATE_TOLERANCE:.0%}: {value:.2f} (>= {RATE_SHARE})"
-        )
-        value = share(results, within("jitter", JITTER_FLOOR, JITTER_RELATIVE))
+
+def check_shape(name: str, shape: str, every: dict[str, list[dict]]) -> bool:
+    """Report on every criterion for the sounds of one generator and shape."""
+    ok, results = True, every["clean"]
+    print(f"{name}{SHAPES[shape]}: {len(results)} sounds, clean")
+    print("  " + by_jitter(results))
+    value = share(results, lambda r: True)
+    ok &= report(value >= PULSED_SHARE, f"taken as pulsed: {value:.2f} (>= {PULSED_SHARE})")
+    value = share(
+        results, lambda r: abs(r["got"]["f0_hz"] / r["true"]["f0_hz"] - 1) <= RATE_TOLERANCE
+    )
+    ok &= report(
+        value >= RATE_SHARE, f"rate within {RATE_TOLERANCE:.0%}: {value:.2f} (>= {RATE_SHARE})"
+    )
+    for key in ("jitter", "jitter_median"):
+        value = share(results, within(key, JITTER_FLOOR, JITTER_RELATIVE))
         ok &= report(
             value >= JITTER_SHARE,
-            f"jitter within max({JITTER_FLOOR}, {JITTER_RELATIVE:.0%}): {value:.2f} (>= {JITTER_SHARE})",
+            f"{key} within max({JITTER_FLOOR}, {JITTER_RELATIVE:.0%}): {value:.2f} "
+            f"(>= {JITTER_SHARE})",
         )
+    if shape == "plain":
         # A glide alone changes the period from cycle to cycle, so only steady sounds are regular.
         steady = [r for r in results if r["period_jitter"] == 0.0 and r["glide_st"] == 0.0]
         value = share(steady, lambda r: r["got"]["jitter"] <= JITTER_FLOOR)
         ok &= report(
             value >= JITTER_SHARE,
-            f"jitter of regular sounds without glide <= {JITTER_FLOOR}: {value:.2f} (>= {JITTER_SHARE})",
+            f"jitter of regular sounds without glide <= {JITTER_FLOOR}: {value:.2f} "
+            f"(>= {JITTER_SHARE})",
         )
-        if generator is simple_sound:
-            value = share(results, within("shimmer", SHIMMER_FLOOR, SHIMMER_RELATIVE))
-            ok &= report(
-                value >= SHIMMER_SHARE,
-                f"shimmer within max({SHIMMER_FLOOR}, {SHIMMER_RELATIVE:.0%}): {value:.2f} (>= {SHIMMER_SHARE})",
-            )
-        long = [r for r in results if r["duration_ms"] == 800.0]
-        value = share(
-            long, lambda r: abs(r["got"]["glide_st"] - r["true"]["glide_st"]) <= GLIDE_TOLERANCE_ST
-        )
+    value = share(results, within("jump_share", JUMP_FLOOR, JUMP_RELATIVE))
+    ok &= report(
+        value >= JUMP_SHARE,
+        f"share of jumps within max({JUMP_FLOOR}, {JUMP_RELATIVE:.0%}): {value:.2f} "
+        f"(>= {JUMP_SHARE})",
+    )
+    ranged = [r for r in results if not np.isnan(r["true"]["rate_range"])]
+    value = share(
+        ranged,
+        lambda r: abs(r["got"]["rate_range"] / r["true"]["rate_range"] - 1) <= RANGE_TOLERANCE,
+    )
+    ok &= report(
+        value >= RANGE_SHARE,
+        f"range of the rate within {RANGE_TOLERANCE:.0%}, {len(ranged)} sounds: {value:.2f} "
+        f"(>= {RANGE_SHARE})",
+    )
+    if GENERATORS[name] is simple_sound:
+        value = share(results, within("shimmer", SHIMMER_FLOOR, SHIMMER_RELATIVE))
         ok &= report(
-            value >= GLIDE_SHARE,
-            f"glide of the 0.8 s sounds within {GLIDE_TOLERANCE_ST} semitones: {value:.2f} (>= {GLIDE_SHARE})",
+            value >= SHIMMER_SHARE,
+            f"shimmer within max({SHIMMER_FLOOR}, {SHIMMER_RELATIVE:.0%}): {value:.2f} "
+            f"(>= {SHIMMER_SHARE})",
         )
-        for kind in KINDS[1:]:
-            value = share(every[kind], within("jitter", DEGRADED_FLOOR, DEGRADED_RELATIVE))
-            ok &= report(
-                value >= DEGRADED_SHARE,
-                f"{kind}: jitter within max({DEGRADED_FLOOR}, {DEGRADED_RELATIVE:.0%}): {value:.2f} "
-                f"(>= {DEGRADED_SHARE}); {by_jitter(every[kind])}",
-                counted=kind not in KNOWN_LIMITS,
-            )
+    long = [r for r in results if r["duration_ms"] == 800.0]
+    value = share(
+        long, lambda r: abs(r["got"]["glide_st"] - r["true"]["glide_st"]) <= GLIDE_TOLERANCE_ST
+    )
+    ok &= report(
+        value >= GLIDE_SHARE,
+        f"glide of the 0.8 s sounds within {GLIDE_TOLERANCE_ST} semitones: {value:.2f} "
+        f"(>= {GLIDE_SHARE})",
+    )
+    for kind in [kind for kind in every if kind != "clean"]:
+        value = share(every[kind], within("jitter", DEGRADED_FLOOR, DEGRADED_RELATIVE))
+        ok &= report(
+            value >= DEGRADED_SHARE,
+            f"{kind}: jitter within max({DEGRADED_FLOOR}, {DEGRADED_RELATIVE:.0%}): {value:.2f} "
+            f"(>= {DEGRADED_SHARE}); {by_jitter(every[kind])}",
+            counted=kind not in KNOWN_LIMITS,
+        )
+    return ok
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--verbose", action="store_true", help="print every case")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="parallel processes")
+    args = parser.parse_args()
+
+    ok = report(check_formulas(), "the formulas reproduce a series worked out by hand")
+    with multiprocessing.Pool(args.jobs) as pool:
+        for name, shape in itertools.product(GENERATORS, SHAPES):
+            ok &= check_shape(name, shape, run(pool, name, shape, args.verbose))
 
     rejected = np.mean([not measure_cycles(x, RATE)["pulsed"] for x in noise_bursts()])
     ok &= report(
