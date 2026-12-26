@@ -25,14 +25,16 @@ QUIET = 0.003  # what has less than this share of the energy of a pulse matches 
 LAG_PENALTY = 0.3  # taken off the match per octave between the distance and the recent period
 EARLIER = 0.65  # a match this much earlier than the best one is another pulse
 EARLIER_MATCH = 0.8  # and is taken if it is at least this close to the best one
+VALLEY = 0.3  # and if the energy before it falls below this share of its own
+VALLEY_WIDTH = 0.175  # of the distance to it: half the window in which the energy is taken
 FAINT = 0.05  # of the usual size: fainter marks at both ends are not pulses
 FIRST_PEAK = 0.85  # the first match this close to the best one is taken
 MIN_MATCH = 0.5  # weaker matches are not counted as cycles
 MIN_CYCLES = 8
 MIN_SHARE = 0.6  # of the steps that must match, for the sound to count as pulsed
 # The usual match of a sound that counts as pulsed. On sounds of known jitter the
-# result is right for 79-97 % of the sounds above 0.9 and for 5-40 % below; a
-# room or noise then adds 0.03 to 0.2 to the jitter (scripts/check_features.py).
+# result is right for 88-98 % of the sounds above 0.9 and for 9-44 % below; a
+# room or noise then adds 0.03 to 0.16 to the jitter (scripts/check_features.py).
 USUAL_MATCH = 0.9
 BURST_HZ = 20.0  # slower changes of the loudness are not bursts
 BURST_DEPTH = 0.28  # least variation of the loudness, relative to its mean, to look for bursts
@@ -126,8 +128,20 @@ def _around(y: np.ndarray, mark: int, half: int) -> np.ndarray:
     return out
 
 
+def _rises(squares: np.ndarray, mark: int, lag: int) -> bool:
+    """Tell whether the sound falls quiet after the pulse at ``mark`` and rises again at ``lag``.
+
+    The ringing of a pulse repeats its waveform too, but only dies away.
+    """
+    width = max(1, int(VALLEY_WIDTH * lag))
+    at = np.arange(mark, mark + lag + 1)
+    energy = squares[np.minimum(at + width + 1, len(squares) - 1)]
+    energy = energy - squares[np.maximum(at - width, 0)]
+    return bool(energy.min() <= VALLEY * energy[-1])
+
+
 def _step(
-    y: np.ndarray, squares: np.ndarray, mark: int, template: np.ndarray, period: float
+    y: np.ndarray, squares: np.ndarray, mark: int, template: np.ndarray, period: float, least: int
 ) -> float | None:
     """Find the pulse after the one at ``mark``.
 
@@ -137,6 +151,7 @@ def _step(
         mark: Position of the last pulse.
         template: The usual waveform around a pulse, centred, at least as long as needed.
         period: The recent period in samples.
+        least: Shortest period that is searched, in samples.
 
     Returns:
         The distance to the next pulse in samples (with a fraction), or None if
@@ -144,7 +159,7 @@ def _step(
     """
     middle = len(template) // 2
     half = min(max(2, int(HALF_WIDTH * period)), middle)
-    lag_min = max(1, int(SEARCH[0] * period))
+    lag_min = max(least, int(SEARCH[0] * period))
     lag_max = min(int(np.ceil(SEARCH[1] * period)), len(y) - 1 - mark - half)
     if mark + lag_min - half < 0 or lag_max < lag_min + 3:
         return None
@@ -160,11 +175,13 @@ def _step(
         return None
     # The best match, at a distance close to the recent period if there is a
     # choice. A pulse well before it is not skipped if it matches nearly as well;
-    # peaks next to the best one are the same pulse, shifted by its ringing.
+    # peaks next to the best one are the same pulse, shifted by its ringing, and
+    # peaks without a quiet moment before them are the ringing of the last one.
     k = int(peaks[np.argmax(r[peaks] - LAG_PENALTY * np.abs(np.log2(lags[peaks] / period)))])
     earlier = peaks[(lags[peaks] <= EARLIER * lags[k]) & (r[peaks] > EARLIER_MATCH * r[k])]
-    if len(earlier):
-        k = int(earlier[np.argmax(r[earlier])])
+    earlier = [j for j in earlier if _rises(squares, mark, int(lags[j]))]
+    if earlier:
+        k = int(max(earlier, key=lambda j: r[j]))
     a, b, c = r[k - 1], r[k], r[k + 1]
     shift = 0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0.0
     return float(lags[k] + np.clip(shift, -0.5, 0.5))
@@ -181,9 +198,10 @@ def _march(y: np.ndarray, start: int, period: float, rate: int) -> list[float]:
     template = _around(y, start, half)
     size = np.sqrt(template @ template) + 1e-20
     position, recent, positions = float(start), [period], []
+    least = int(rate / RATE_HZ[1])
     while True:
         mark = int(round(position))
-        lag = _step(y, squares, mark, template, median(recent[-RECENT_CYCLES:]))
+        lag = _step(y, squares, mark, template, median(recent[-RECENT_CYCLES:]), least)
         if lag is None:
             return positions
         position = mark + lag
