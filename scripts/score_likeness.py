@@ -19,7 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import likeness
-from audio_metrics import measure
+from audio_metrics import measure, spectral_centroid
 
 FSD50K = Path("data/fsd50k")
 LISTENING = Path("sounds/listening")
@@ -38,12 +38,6 @@ IMITATION_WORDS = (
     "mouth", "hand", "armpit", "cushion", "whoopee", "whoopie", "balloon", "synth",
     "fake", "imitat", "raspberr", "lips", "toy", "putty", "slime", "simulat",
 )  # fmt: skip
-
-
-def spectral_centroid(x: np.ndarray, rate: int) -> float:
-    """Return the power-weighted mean frequency in Hz."""
-    power = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
-    return float((np.fft.rfftfreq(len(x), 1 / rate) * power).sum() / (power.sum() + 1e-30))
 
 
 def fsd50k_clips(rng: np.random.Generator) -> list[dict]:

@@ -54,6 +54,12 @@ def periodicity(x: np.ndarray, rate: int) -> tuple[float, float]:
     return float(np.median(strength[loud])), f0
 
 
+def spectral_centroid(x: np.ndarray, rate: int) -> float:
+    """Return the power-weighted mean frequency in Hz."""
+    power = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    return float((np.fft.rfftfreq(len(x), 1 / rate) * power).sum() / (power.sum() + 1e-30))
+
+
 def measure(x: np.ndarray, rate: int) -> dict:
     """Return all features of one event."""
     strength, f0 = periodicity(x, rate)
