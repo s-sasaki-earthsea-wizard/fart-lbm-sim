@@ -76,17 +76,33 @@ class ApertureConfig:
             raise ValueError("min_opening_mm must be below max_opening_mm")
 
 
-def opening(config: ApertureConfig, t: np.ndarray) -> np.ndarray:
-    """Return the opening h(t) in m."""
+def cycle_series(config: ApertureConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the start and the length in s and the relative widest opening of every cycle."""
     rng = np.random.default_rng(config.seed)
     duration = config.duration_ms * 1e-3
-    h = np.zeros_like(t)
+    starts, periods, peaks = [], [], []
     start = 0.0
     while start < duration:
         pitch = config.frequency_hz * 2.0 ** (config.glide_semitones / 12.0 * start / duration)
         jitter, size = np.clip(rng.standard_normal(2), -2.5, 2.5)
-        period = max(0.2, 1.0 + config.period_jitter * jitter) / pitch
-        peak = max(0.0, 1.0 + config.opening_jitter * size)
+        starts.append(start)
+        periods.append(max(0.2, 1.0 + config.period_jitter * jitter) / pitch)
+        peaks.append(max(0.0, 1.0 + config.opening_jitter * size))
+        start += periods[-1]
+    return np.array(starts), np.array(periods), np.array(peaks)
+
+
+def opening(config: ApertureConfig, t: np.ndarray, series: tuple | None = None) -> np.ndarray:
+    """Return the opening h(t) in m.
+
+    Args:
+        config: Shape of the motion within a cycle.
+        t: Times in s.
+        series: Start, length and relative widest opening of every cycle; by
+            default those of ``cycle_series(config)``.
+    """
+    h = np.zeros_like(t)
+    for start, period, peak in zip(*(series or cycle_series(config))):
         first, last = np.searchsorted(t, [start, start + config.open_quotient * period])
         x = (t[first:last] - start) / (config.open_quotient * period)
         rise = np.sin(0.5 * np.pi * np.minimum(x / config.peak_position, 1.0))
@@ -94,7 +110,6 @@ def opening(config: ApertureConfig, t: np.ndarray) -> np.ndarray:
             0.5 * np.pi * np.maximum(x - config.peak_position, 0.0) / (1.0 - config.peak_position)
         )
         h[first:last] = peak * np.minimum(rise, fall).clip(0.0) ** config.contact_softness
-        start += period
     span = config.max_opening_mm - config.min_opening_mm
     return (config.min_opening_mm + span * h) * 1e-3
 
@@ -120,19 +135,22 @@ def steady_flow(config: ApertureConfig, h: np.ndarray, pressure: np.ndarray) -> 
     return speed * h * config.depth_mm * 1e-3
 
 
-def simulate(config: ApertureConfig, sample_rate: int) -> tuple[float, np.ndarray, np.ndarray]:
+def simulate(
+    config: ApertureConfig, sample_rate: int, series: tuple | None = None
+) -> tuple[float, np.ndarray, np.ndarray]:
     """Compute the flow out of the moving slit.
 
     Args:
         config: Motion of the slit and the flow conditions.
         sample_rate: Audio rate; the result is sampled ``OVERSAMPLING`` times faster.
+        series: The cycles, if they are not those of the config; see ``opening``.
 
     Returns:
         The time step, the opening in m and the volume flow in m^3/s.
     """
     dt = 1.0 / (sample_rate * OVERSAMPLING)
     t = np.arange(round(config.duration_ms * 1e-3 / dt)) * dt
-    h = opening(config, t)
+    h = opening(config, t, series)
     return dt, h, steady_flow(config, h, driving_pressure(config, t))
 
 
