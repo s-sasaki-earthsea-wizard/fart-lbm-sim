@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>盲検の試聴</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #0072b2; }
+  body { font: 16px/1.7 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; }
+  button { font: inherit; padding: .5rem 1.1rem; border: 1px solid var(--line); border-radius: .4rem; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.main { background: var(--accent); color: #fff; border-color: var(--accent); }
+  fieldset { border: 1px solid var(--line); border-radius: .4rem; margin: 1rem 0; }
+  label.score { display: block; padding: .25rem 0; cursor: pointer; }
+  textarea, input[type=text] { font: inherit; width: 100%; box-sizing: border-box; }
+  nav { display: flex; gap: .6rem; margin-top: 1rem; }
+  progress { width: 100%; }
+  .note { opacity: .75; font-size: .9rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>盲検の試聴 <span id="name"></span></h1>
+
+<section id="start">
+  <p>番号だけの音が <b id="count"></b> 本あります。1 本ずつ聴いて、おならに聞こえるかを 1〜5 点で付けてください。</p>
+  <ul>
+    <li>なるべくヘッドホンかイヤホンで、最後まで同じ機器と音量で聴いてください。</li>
+    <li>何度聴き直しても、前に戻って点を直してもかまいません。</li>
+    <li>感想は自由です。無くてもかまいません。</li>
+    <li>途中で閉じても、同じブラウザで開けば続きから始められます。</li>
+    <li>キー操作: スペースで再生、1〜5 で点数、Enter か → で次、← で前。</li>
+  </ul>
+  <p><button id="level">音量を合わせる（雑音が 2 秒鳴ります）</button></p>
+  <p><label>聴く機器（例: ヘッドホンの名前）<input type="text" id="device"></label></p>
+  <p><button id="begin" class="main">始める</button></p>
+</section>
+
+<section id="listen" hidden>
+  <p><b id="position"></b><br><progress id="progress"></progress></p>
+  <p><button id="play" class="main">再生</button> <span id="plays" class="note"></span></p>
+  <fieldset id="scores"><legend>おならに聞こえる？</legend></fieldset>
+  <label>感想（自由）<textarea id="comment" rows="3"></textarea></label>
+  <nav><button id="previous">前へ</button><button id="next">次へ</button></nav>
+</section>
+
+<section id="end" hidden>
+  <p id="missing"></p>
+  <label>全体の感想（自由）<textarea id="overall" rows="4"></textarea></label>
+  <nav><button id="back">前へ</button><button id="save" class="main">点数を CSV で保存</button></nav>
+  <p class="note">保存できないときは、下の欄をそのままコピーしてください。</p>
+  <textarea id="csv" rows="8" readonly></textarea>
+</section>
+
+<script>
+const DATA = __DATA__;
+const SCALE = [
+  [5, "おならそのもの"],
+  [4, "おならっぽい"],
+  [3, "どちらとも言えない"],
+  [2, "あまりおならっぽくない"],
+  [1, "まったくおならではない（ブザー、電子音、雑音など）"],
+];
+const $ = (id) => document.getElementById(id);
+const total = DATA.sounds.length;
+const STORE = "blind-test:" + DATA.name;
+const empty = () => ({ score: null, comment: "", plays: 0 });
+let state = { at: 0, device: "", overall: "", answers: DATA.sounds.map(empty) };
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE));
+  if (saved && saved.answers.length === total) state = saved;
+} catch (error) { /* storage may be off; the page works without it */ }
+const audio = new Audio();
+
+function store() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (error) { /* as above */ }
+}
+function sound(data) {
+  audio.pause();
+  audio.src = "data:audio/wav;base64," + data;
+  return audio.play();
+}
+function quoted(text) { return '"' + String(text).replace(/"/g, '""').replace(/\r?\n/g, " ") + '"'; }
+function csv() {
+  const rows = state.answers.map((a, k) => [k + 1, a.score ?? "", a.plays, quoted(a.comment)]);
+  rows.push(["overall", "", "", quoted(state.overall)], ["device", "", "", quoted(state.device)]);
+  return ["number,score,plays,comment", ...rows.map((row) => row.join(","))].join("\n") + "\n";
+}
+// at: 0 is the start, 1..total are the sounds, total + 1 is the end.
+function show(at) {
+  audio.pause();
+  state.at = Math.max(0, Math.min(total + 1, at));
+  store();
+  $("start").hidden = state.at !== 0;
+  $("listen").hidden = state.at < 1 || state.at > total;
+  $("end").hidden = state.at !== total + 1;
+  if (!$("listen").hidden) draw();
+  if (!$("end").hidden) finish();
+}
+function draw() {
+  const answer = state.answers[state.at - 1];
+  $("position").textContent = `${state.at} / ${total}`;
+  $("progress").max = total;
+  $("progress").value = state.answers.filter((a) => a.score).length;
+  $("plays").textContent = answer.plays ? `${answer.plays} 回聴いた` : "まず聴いてください";
+  document.querySelectorAll("input[name=score]").forEach((input) => {
+    input.checked = Number(input.value) === answer.score;
+    input.disabled = !answer.plays;
+  });
+  $("comment").value = answer.comment;
+  $("next").disabled = !answer.score;
+}
+function finish() {
+  const missing = state.answers.flatMap((a, k) => (a.score ? [] : [k + 1]));
+  $("missing").textContent = missing.length
+    ? `点の付いていない音があります: ${missing.join(", ")}`
+    : "全部に点が付きました。おつかれさまでした。";
+  $("overall").value = state.overall;
+  $("csv").value = csv();
+}
+async function play() {
+  const answer = state.answers[state.at - 1];
+  try { await sound(DATA.sounds[state.at - 1]); } catch (error) {
+    if (error.name !== "AbortError") $("plays").textContent = "再生できません: " + error.message;
+    return;
+  }
+  answer.plays += 1;
+  store();
+  draw();
+}
+function score(value) {
+  const answer = state.answers[state.at - 1];
+  if (!answer.plays) return;
+  answer.score = value;
+  store();
+  draw();
+}
+
+for (const [value, text] of SCALE) {
+  const label = document.createElement("label");
+  label.className = "score";
+  const input = document.createElement("input");
+  Object.assign(input, { type: "radio", name: "score", value });
+  input.addEventListener("change", () => score(value));
+  label.append(input, ` ${value}  ${text}`);
+  $("scores").append(label);
+}
+$("name").textContent = DATA.name;
+$("count").textContent = total;
+$("device").value = state.device;
+$("device").addEventListener("input", (e) => { state.device = e.target.value; store(); });
+$("comment").addEventListener("input", (e) => { state.answers[state.at - 1].comment = e.target.value; store(); });
+$("overall").addEventListener("input", (e) => { state.overall = e.target.value; store(); $("csv").value = csv(); });
+$("level").addEventListener("click", () => sound(DATA.level));
+$("begin").addEventListener("click", () => show(1));
+$("play").addEventListener("click", play);
+$("previous").addEventListener("click", () => show(state.at - 1));
+$("next").addEventListener("click", () => show(state.at + 1));
+$("back").addEventListener("click", () => show(total));
+$("save").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv()], { type: "text/csv" }));
+  link.download = `scores_${DATA.name}.csv`;
+  link.click();
+});
+document.addEventListener("keydown", (event) => {
+  if ($("listen").hidden || event.target.matches("textarea, input[type=text]")) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === " ") play();
+  else if (/^[1-5]$/.test(event.key)) score(Number(event.key));
+  else if (event.key === "ArrowLeft") show(state.at - 1);
+  else if (event.key === "ArrowRight" || event.key === "Enter") {
+    if (state.answers[state.at - 1].score) show(state.at + 1);
+  } else return;
+  event.preventDefault();
+});
+show(state.at);
+</script>
+</body>
+</html>
