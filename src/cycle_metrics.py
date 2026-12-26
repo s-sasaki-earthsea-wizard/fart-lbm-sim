@@ -1,4 +1,4 @@
-"""Cycle-by-cycle features of a pulsed sound: rate, glide, jitter and shimmer.
+"""Cycle-by-cycle features of a pulsed sound: rate, glide, jitter, shimmer and jumps.
 
 The frame-wise pitch of ``audio_metrics`` needs a regular sound; it fails on the
 irregular pulse trains that sound most like a fart. Here every cycle is located
@@ -30,6 +30,9 @@ BURST_PROMINENCE = 0.3  # least drop between two bursts, relative to the usual h
 BURST_SPREAD = 0.35  # largest spread of the distances of the bursts, relative to the median
 BURST_FROM = 1.5  # bursts are at least this multiple of the period of the waveform apart
 EARLIER = 0.65  # a match this much earlier than the best one is another pulse
+JUMP = 0.5  # a change of the period by more than this multiple of the local period is a jump
+LOCAL_CYCLES = 5  # the local period is taken over this many cycles on either side
+WINDOW_CYCLES = 9  # length of the moving median from which the range of the rate is taken
 
 
 def _first_peak(r: np.ndarray, low: int, high: int) -> tuple[float, float]:
@@ -205,7 +208,8 @@ def measure_cycles(x: np.ndarray, rate: int) -> dict:
     """
     nan = float("nan")
     out = {"pulsed": 0, "cycles": 0, "cycle_match": nan, "f0_hz": nan, "glide_st": nan,
-           "jitter": nan, "shimmer": nan}  # fmt: skip
+           "jitter": nan, "shimmer": nan, "jitter_median": nan, "jump_share": nan,
+           "rate_range": nan}  # fmt: skip
     found = cycles(x, rate)
     if found is None:
         return out
@@ -217,16 +221,49 @@ def measure_cycles(x: np.ndarray, rate: int) -> dict:
         return out
     out["pulsed"] = 1
     out["f0_hz"] = float(1.0 / np.median(periods[good]))
-    # Differences are taken between neighbours that both match.
-    pair = good[:-1] & good[1:]
-    if pair.any():
-        out["jitter"] = float(np.abs(np.diff(periods))[pair].mean() / periods[good].mean())
+    out.update(period_changes(periods, good))
     # amplitudes[k] and amplitudes[k + 1] are the pulses at both ends of period k.
     out["shimmer"] = float(
         np.abs(np.diff(amplitudes))[good].mean() / amplitudes[np.r_[good, False] | np.r_[False, good]].mean()
     )  # fmt: skip
     times = (found["marks"][:-1] + found["marks"][1:])[good] / (2 * rate)
     out["glide_st"] = _glide(times, 12 * np.log2(1.0 / periods[good]))
+    return out
+
+
+def period_changes(periods: np.ndarray, good: np.ndarray | None = None) -> dict:
+    """Return how the period changes from cycle to cycle and over the event.
+
+    The mean change (``jitter``) mixes three things that sound different, so
+    they are also given apart: the usual change (``jitter_median``), the share of
+    changes that are jumps by more than half a cycle (``jump_share``), and how far
+    the rate moves in the course of the event (``rate_range``, the largest over
+    the smallest moving median of the periods).
+
+    Args:
+        periods: The periods in order.
+        good: Which of them can be trusted; all by default. Differences are
+            taken between neighbours that both can.
+    """
+    nan = float("nan")
+    out = {"jitter": nan, "jitter_median": nan, "jump_share": nan, "rate_range": nan}
+    good = np.ones(len(periods), bool) if good is None else good
+    pairs = np.flatnonzero(good[:-1] & good[1:])
+    if len(pairs):
+        change = np.abs(np.diff(periods))[pairs]
+        mean = periods[good].mean()
+        out["jitter"] = float(change.mean() / mean)
+        out["jitter_median"] = float(np.median(change) / mean)
+        local = []
+        for k in pairs:  # the pair shares the pulse between periods k and k + 1
+            around = slice(max(0, k + 1 - LOCAL_CYCLES), k + 1 + LOCAL_CYCLES)
+            local.append(np.median(periods[around][good[around]]))
+        out["jump_share"] = float((change > JUMP * np.array(local)).mean())
+    trusted = periods[good]
+    if len(trusted) >= 2 * WINDOW_CYCLES:  # at least two windows that do not overlap
+        windows = np.lib.stride_tricks.sliding_window_view(trusted, WINDOW_CYCLES)
+        medians = np.median(windows, axis=1)
+        out["rate_range"] = float(medians.max() / medians.min())
     return out
 
 
