@@ -27,3 +27,8 @@ def init_taichi(require_gpu: bool = False, **kwargs) -> str:
             raise RuntimeError(message)
         print(f"WARNING: {message}")
     return arch.name
+
+
+def init_taichi_cpu() -> None:
+    """Initialize Taichi on the CPU in double precision, for models without a grid."""
+    ti.init(arch=ti.cpu, default_fp=ti.f64, log_level=ti.WARN)
