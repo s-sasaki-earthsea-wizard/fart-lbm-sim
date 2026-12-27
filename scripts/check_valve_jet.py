@@ -29,8 +29,9 @@ from pathlib import Path
 import numpy as np
 from scipy.interpolate import CubicSpline
 
-from lbm_solver import AIR_VISCOSITY, JetConfig
+from lbm_solver import AIR_VISCOSITY, DivergedError, JetConfig
 from ti_runtime import init_taichi, init_taichi_cpu
+from unsteady_law import unsteady_response
 from valve_jet import CoupledJet, LipMotion, LipShape, ValveJet
 from valve_model import ValveBatch, ValveConfig, steady_response
 
@@ -169,16 +170,22 @@ def run_case(out: Path, case: str, dx: float) -> None:
         raise ValueError(f"unknown case {case}")
 
     started, peak = time.perf_counter(), 0.0
-    while jet.steps_done < jet.max_steps:
+    diverged = False
+    while jet.steps_done < jet.max_steps and not diverged:
         jet.advance(min(CHECK_INTERVAL, jet.max_steps - jet.steps_done))
-        peak = max(peak, jet.check())
+        try:
+            peak = max(peak, jet.check())
+        except DivergedError as error:
+            print(f"{case} at {dx} mm: {error}")
+            diverged = True
     signals = jet.signals()
     signals.pop("mics")
     if kind != "free":
-        signals["gap1"], signals["gap2"] = 2.0 * jet.path[[0, 2]] * jet.dx
-        signals["speed1"], signals["speed2"] = jet.path[[1, 3]] * jet.dx / jet.dt
+        path = jet.path[:, : jet.steps_done]
+        signals["gap1"], signals["gap2"] = 2.0 * path[[0, 2]] * jet.dx
+        signals["speed1"], signals["speed2"] = path[[1, 3]] * jet.dx / jet.dt
     block = max(1, round(BLOCK_S / jet.dt))
-    blocks = jet.max_steps // block
+    blocks = jet.steps_done // block
     data = {
         name: x[: blocks * block].reshape(blocks, block, *x.shape[1:]).mean(1)
         for name, x in signals.items()
@@ -190,10 +197,11 @@ def run_case(out: Path, case: str, dx: float) -> None:
         **data,
         **extra,
         dt=block * jet.dt,
+        diverged=diverged,
         viscosity_ratio=jet.viscosity / AIR_VISCOSITY,
         commit=commit,
     )
-    print(f"{case} at {dx} mm: {jet.max_steps} steps in {elapsed:.0f} s, peak Mach {peak:.2f}")
+    print(f"{case} at {dx} mm: {jet.steps_done} steps in {elapsed:.0f} s, peak Mach {peak:.2f}")
 
 
 def load(out: Path, case: str, dx: float) -> dict | None:
@@ -319,28 +327,53 @@ def judge_grid(out: Path, dx: float, report: Report) -> None:
 
 
 def judge_moving(out: Path, dx: float, report: Report) -> None:
-    """Check S2."""
-    lengths = lip_lengths()
+    """Check S2, with the unsteady terms if the steady law misses the work.
+
+    Motion B is only reported: the pressure between flat faces that part from contact
+    depends on gaps far below a cell, and on the roughness of the faces (issue #12).
+    """
     for name in "AB":
         runs = repeats(out, name, dx)
         if len(runs) < len(REPEATS):
             continue
-        works, laws, waves = [], [], []
-        for data in runs:
-            steady = law(data)
-            force1 = lengths[0] * data["upstream"] + lengths[1] * steady["p1"]
-            work = cycle_work(data, force1, lengths[2] * steady["p2"])[SKIPPED:].mean()
-            works.append(mean_work(data))
-            laws.append(float(work) * breadth())
-            late = slice(round(SKIPPED * float(data["period"]) / float(data["dt"])), None)
-            error = (data["flow"] - steady["flow"])[late]
-            waves.append(np.sqrt((error**2).mean() / (steady["flow"][late] ** 2).mean()))
-        off, wave = np.mean(works) / np.mean(laws) - 1.0, float(np.mean(waves))
-        size = f"{np.mean(works) * 1e6:.1f} uJ, law {np.mean(laws) * 1e6:.1f} uJ"
-        text = f"motion {name}: work {size} ({off:+.1%})"
-        report.check(f"S2 work {name}", abs(off) <= LIMIT_WORK, text, works=works, laws=laws)
-        text = f"motion {name}: flow differs by {wave:.1%} (rms)"
-        report.check(f"S2 flow {name}", wave <= LIMIT_WAVEFORM, text, value=wave)
+        ok = compare_law(name, runs, law, "steady law", report)
+        if name == "A" and not ok:
+            compare_law(name, runs, extended_law, "law with inertia and displaced air", report)
+
+
+def extended_law(data: dict) -> dict:
+    """Apply the law with the inertia of the air and the air that the lips displace."""
+    config = ValveConfig(viscosity_ratio=float(data["viscosity_ratio"]))
+    given = (data[k] for k in ("gap1", "gap2", "upstream"))
+    result = unsteady_response(config, *given, float(data["dt"]))
+    return {**result, "flow": result["flow"] / breadth()}
+
+
+def compare_law(name: str, runs: list[dict], rule, title: str, report: Report) -> bool:
+    """Compare the work and the flow of the solver with a law; return whether the work fits."""
+    lengths = lip_lengths()
+    works, laws, waves = [], [], []
+    for data in runs:
+        given = rule(data)
+        force1 = lengths[0] * data["upstream"] + lengths[1] * given["p1"]
+        work = cycle_work(data, force1, lengths[2] * given["p2"])[SKIPPED:].mean()
+        works.append(mean_work(data))
+        laws.append(float(work) * breadth())
+        late = slice(round(SKIPPED * float(data["period"]) / float(data["dt"])), None)
+        error = (data["flow"] - given["flow"])[late]
+        waves.append(np.sqrt((error**2).mean() / (given["flow"][late] ** 2).mean()))
+    off, wave = float(np.mean(works) / np.mean(laws) - 1.0), float(np.mean(waves))
+    size = f"{np.mean(works) * 1e6:.1f} uJ, {title} {np.mean(laws) * 1e6:.1f} uJ"
+    text = f"motion {name}: work {size} ({off:+.1%})"
+    ok = abs(off) <= LIMIT_WORK
+    flow = f"motion {name}: flow differs from the {title} by {wave:.1%} (rms)"
+    if name == "A":
+        report.check(f"S2 work {name}, {title}", ok, text, works=works, laws=laws)
+        report.check(f"S2 flow {name}, {title}", wave <= LIMIT_WAVEFORM, flow, value=wave)
+    else:
+        report.note(f"S2 work {name}, cannot be judged", text, works=works, laws=laws)
+        report.note(f"S2 flow {name}, cannot be judged", flow, value=wave)
+    return ok
 
 
 def growth_rate(gap: np.ndarray, dt: float, start: float, stop: float) -> float:
@@ -369,33 +402,48 @@ def detrended(x: np.ndarray) -> np.ndarray:
     return x - x.mean() - t * (t * x).sum() / (t * t).sum()
 
 
+def free_vibration(data: dict) -> tuple[float, float, bool]:
+    """Return the growth rate, the pitch in Hz until the lips touch, and whether they stick."""
+    dt, gap = float(data["dt"]), data["gap2"]
+    touches = np.nonzero(gap <= 0.0)[0]
+    stop = (touches[0] if len(touches) else len(gap)) * dt
+    start = (RELEASE_MS + 10.0) * 1e-3
+    times = crossings(gap[round(start / dt) : round(stop / dt)], dt)
+    pitch = (len(times) - 1) / (times[-1] - times[0])
+    sticks = bool(gap[-round(0.01 / dt) :].max() < 0.05e-3)
+    return growth_rate(gap, dt, start, stop), float(pitch), sticks
+
+
 def judge_free(out: Path, dx: float, report: Report) -> None:
     """Check S3."""
-    for pressure, sign in ((1700, -1), (2300, 1)):
+    results = {}
+    for pressure, sign in ((1700, -1), (2300, 1), (2800, 1)):
         data = load(out, f"free_{pressure}", dx)
         if data is None:
             continue
-        dt = float(data["dt"])
-        rate = growth_rate(data["gap2"], dt, (RELEASE_MS + 10.0) * 1e-3, len(data["gap2"]) * dt)
-        words = "dies away" if sign < 0 else "grows"
-        text = f"a small vibration at {pressure / 1e3} kPa {words}: rate {rate:+.1f} 1/s"
-        report.check(f"S3 {pressure}", rate * sign > 0.0, text, value=rate)
-    data = load(out, "free_2800", dx)
-    if data is not None:
+        rate, pitch, sticks = results[pressure] = free_vibration(data)
+        end = "; the lips stick together" if sticks else ""
+        text = (
+            f"a small vibration at {pressure / 1e3} kPa: rate {rate:+.1f} 1/s, {pitch:.1f} Hz{end}"
+        )
+        numbers = {"rate": rate, "pitch": pitch, "sticks": sticks}
+        if pressure == 2800:
+            report.note(f"S3 {pressure}", text, **numbers)
+        else:
+            report.check(f"S3 {pressure}", rate * sign > 0.0, text, **numbers)
+    if 2800 in results:
         batch = ValveBatch([ValveConfig(**VALVE)], 1.0 / 384000.0, 64)
         batch.run(0.9)
         batch.every = 4
         signals = batch.run(0.1, np.ones(9601))
-        pitch = {}
-        for name, gap, dt in (
-            ("law", signals["gap2"][0], signals["dt"]),
-            ("solver", data["gap2"][-round(0.1 / float(data["dt"])) :], float(data["dt"])),
-        ):
-            times = crossings(gap, dt)
-            pitch[name] = float((len(times) - 1) / (times[-1] - times[0]))
-        off = pitch["solver"] / pitch["law"] - 1.0
-        text = f"pitch at 2.8 kPa: {pitch['solver']:.1f} Hz, law {pitch['law']:.1f} Hz ({off:+.1%})"
-        report.check("S3 pitch", abs(off) <= LIMIT_PITCH, text, **pitch)
+        times = crossings(signals["gap2"][0], signals["dt"])
+        expected = float((len(times) - 1) / (times[-1] - times[0]))
+        _, pitch, sticks = results[2800]
+        off = pitch / expected - 1.0
+        text = f"pitch at 2.8 kPa: {pitch:.1f} Hz, law {expected:.1f} Hz ({off:+.1%})"
+        text += "; not a steady vibration" if sticks else ""
+        ok = abs(off) <= LIMIT_PITCH and not sticks
+        report.check("S3 pitch", ok, text, pitch=pitch, law=expected)
 
 
 def judge(out: Path, dx: float) -> bool:
