@@ -1,0 +1,481 @@
+{
+  "meta": {
+    "name": "round1",
+    "commit": "a8ae774",
+    "config_sha256": "ee976ed917d61d5953e9ca48445f19afd8ecd00fc156ef3dd51b1c2479634fef",
+    "jitter_below": 0.02352097643724175,
+    "shimmer_below": 0.04102497886039643,
+    "gain": 0.048549283032429405
+  },
+  "result": {
+    "undecided": [
+      "2 of 4 repeats differ by 2 or more"
+    ],
+    "dropped": 6,
+    "others": 14,
+    "repeat_differences": [
+      2,
+      1,
+      3,
+      0
+    ],
+    "dropped_fart_like": 0,
+    "dropped_median": 1.0,
+    "others_median": 3.0,
+    "others_not_fart_like": 5,
+    "auc": 0.875,
+    "a_none_dropped_is_fart_like": true,
+    "b_dropped_score_lower": true,
+    "result": "undecided"
+  },
+  "remarks": {
+    "overall": "いくつかおならっぽい音が増えてきた感じ",
+    "device": "Shockz"
+  },
+  "sounds": [
+    {
+      "name": "d2_motion_1",
+      "group": "D2",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        1
+      ],
+      "scores": [
+        4
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.0656089074871271",
+      "shimmer": "0.10141181089287367",
+      "score": 4.0
+    },
+    {
+      "name": "d1_rate_length_2",
+      "group": "D1",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        2
+      ],
+      "scores": [
+        4
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.14897650641004462",
+      "shimmer": "0.33189351979128273",
+      "score": 4.0
+    },
+    {
+      "name": "even_plain",
+      "group": "A",
+      "verdict": "dropped",
+      "recording": false,
+      "numbers": [
+        3
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.012310222611295907",
+      "shimmer": "0.03313642815570099",
+      "score": 1.0
+    },
+    {
+      "name": "period_only_1",
+      "group": "B",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        4,
+        28
+      ],
+      "scores": [
+        4,
+        2
+      ],
+      "comments": [
+        "",
+        ""
+      ],
+      "jitter": "0.10773889690864627",
+      "shimmer": "0.25762691583511327",
+      "score": 3.0
+    },
+    {
+      "name": "period_only_2",
+      "group": "B",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        5
+      ],
+      "scores": [
+        4
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.10561648557912968",
+      "shimmer": "0.20545091432011317",
+      "score": 4.0
+    },
+    {
+      "name": "both_dressed_1",
+      "group": "C",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        6
+      ],
+      "scores": [
+        4
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.10652931442624121",
+      "shimmer": "0.3449625010118909",
+      "score": 4.0
+    },
+    {
+      "name": "both_dressed_2",
+      "group": "C",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        7
+      ],
+      "scores": [
+        4
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.09619434574306235",
+      "shimmer": "0.3198688476154932",
+      "score": 4.0
+    },
+    {
+      "name": "even_all",
+      "group": "A",
+      "verdict": "dropped",
+      "recording": false,
+      "numbers": [
+        8,
+        17
+      ],
+      "scores": [
+        2,
+        1
+      ],
+      "comments": [
+        "",
+        ""
+      ],
+      "jitter": "0.011386755908731214",
+      "shimmer": "0.03839324259305547",
+      "score": 1.5
+    },
+    {
+      "name": "opening_only_1",
+      "group": "B",
+      "verdict": "one_below",
+      "recording": false,
+      "numbers": [
+        9
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.01682664990889976",
+      "shimmer": "0.20460074696192015",
+      "score": 1.0
+    },
+    {
+      "name": "both_2",
+      "group": "C",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        10
+      ],
+      "scores": [
+        3
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.13779603454743272",
+      "shimmer": "0.34543588636110284",
+      "score": 3.0
+    },
+    {
+      "name": "real_381287",
+      "group": "E",
+      "verdict": "kept",
+      "recording": true,
+      "numbers": [
+        11
+      ],
+      "scores": [
+        5
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.12841304453997593",
+      "shimmer": "0.10667060335035145",
+      "score": 5.0
+    },
+    {
+      "name": "opening_only_2",
+      "group": "B",
+      "verdict": "one_below",
+      "recording": false,
+      "numbers": [
+        12
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.017402816244171858",
+      "shimmer": "0.25579519050614763",
+      "score": 1.0
+    },
+    {
+      "name": "both_1",
+      "group": "C",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        13,
+        25
+      ],
+      "scores": [
+        4,
+        1
+      ],
+      "comments": [
+        "",
+        ""
+      ],
+      "jitter": "0.1295263489292308",
+      "shimmer": "0.34059913787766005",
+      "score": 2.5
+    },
+    {
+      "name": "d3_timbre_2",
+      "group": "D3",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        14
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.05548312757755188",
+      "shimmer": "0.11477054225021795",
+      "score": 1.0
+    },
+    {
+      "name": "even_falling",
+      "group": "A",
+      "verdict": "dropped",
+      "recording": false,
+      "numbers": [
+        15
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.013510149020098245",
+      "shimmer": "0.033540416204415856",
+      "score": 1.0
+    },
+    {
+      "name": "d3_timbre_1",
+      "group": "D3",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        16,
+        22
+      ],
+      "scores": [
+        2,
+        2
+      ],
+      "comments": [
+        "",
+        ""
+      ],
+      "jitter": "0.09064005858977014",
+      "shimmer": "0.13531752036830968",
+      "score": 2.0
+    },
+    {
+      "name": "even_short",
+      "group": "A",
+      "verdict": "dropped",
+      "recording": false,
+      "numbers": [
+        18
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.012333703296770093",
+      "shimmer": "0.03508461220290293",
+      "score": 1.0
+    },
+    {
+      "name": "real_66872",
+      "group": "E",
+      "verdict": "kept",
+      "recording": true,
+      "numbers": [
+        19
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.27354198107269867",
+      "shimmer": "0.21355931180330903",
+      "score": 1.0
+    },
+    {
+      "name": "even_high",
+      "group": "A",
+      "verdict": "dropped",
+      "recording": false,
+      "numbers": [
+        20
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.011419942844896423",
+      "shimmer": "0.028729453969258842",
+      "score": 1.0
+    },
+    {
+      "name": "real_324453",
+      "group": "E",
+      "verdict": "kept",
+      "recording": true,
+      "numbers": [
+        21
+      ],
+      "scores": [
+        4
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.04373573392639119",
+      "shimmer": "0.21060893117967808",
+      "score": 4.0
+    },
+    {
+      "name": "real_324638",
+      "group": "E",
+      "verdict": "kept",
+      "recording": true,
+      "numbers": [
+        23
+      ],
+      "scores": [
+        4
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.1483542611131855",
+      "shimmer": "0.17518288332617316",
+      "score": 4.0
+    },
+    {
+      "name": "d2_motion_2",
+      "group": "D2",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        24
+      ],
+      "scores": [
+        2
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.08610678519710604",
+      "shimmer": "0.1185683239881827",
+      "score": 2.0
+    },
+    {
+      "name": "d1_rate_length_1",
+      "group": "D1",
+      "verdict": "kept",
+      "recording": false,
+      "numbers": [
+        26
+      ],
+      "scores": [
+        3
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.1054321709823595",
+      "shimmer": "0.3581959706922135",
+      "score": 3.0
+    },
+    {
+      "name": "even_hiss",
+      "group": "A",
+      "verdict": "dropped",
+      "recording": false,
+      "numbers": [
+        27
+      ],
+      "scores": [
+        1
+      ],
+      "comments": [
+        ""
+      ],
+      "jitter": "0.012522222990168379",
+      "shimmer": "0.03195439572740385",
+      "score": 1.0
+    }
+  ]
+}
