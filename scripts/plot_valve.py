@@ -45,6 +45,7 @@ TITLES = {
     "tissue_6kpa": "Assumed values, at 6 kPa",
 }
 MARKED = ("leak", "open", "closing")  # variants of configs/m3a_sounds.yaml
+PLACES = {"closed": (1.5, 2.6), "leak": (6.6, 2.1), "open": (2.02, -0.42), "closing": (5.6, -0.6)}
 LBM_LIMIT_KPA = 2.8  # ADR-0005
 
 
@@ -84,6 +85,13 @@ def legend(fig, **where) -> None:
     fig.legend(handles=patches, ncols=4, frameon=False, **where)
 
 
+def save(fig, path: Path) -> None:
+    """Write the figure as SVG, the same bytes in every run, and as PNG to look at."""
+    fig.savefig(path, metadata={"Date": None})
+    fig.savefig(path.with_suffix(".png"), dpi=110)
+    plt.close(fig)
+
+
 def main_figure(parts: dict, sounds: dict, path: Path, caption: str) -> None:
     configs = [
         ValveConfig(**{**sounds["base"], **sounds["variants"][name], "hold_volume": 1.0})
@@ -104,6 +112,9 @@ def main_figure(parts: dict, sounds: dict, path: Path, caption: str) -> None:
         point = config.pressure_pa * 1e-3, config.closing_pressure_pa * 1e-3
         ax.plot(*point, "o", ms=15, mfc="white", mec=INK, mew=1)
         ax.text(*point, str(k), ha="center", va="center", fontsize=9)
+    for kind, (x, y) in PLACES.items():
+        text = NAMES[kind].replace(", ", ",\n") if kind == "open" else NAMES[kind]
+        ax.text(x, y, text, ha="center", va="center", fontsize=9)
     ax.set_title("What the valve does, by push and squeeze")
     span = round(0.03 / signals["dt"])
     t = np.arange(span) * signals["dt"] * 1e3
@@ -127,8 +138,7 @@ def main_figure(parts: dict, sounds: dict, path: Path, caption: str) -> None:
             side.tick_params(labelbottom=False)
     legend(fig, loc="upper left", bbox_to_anchor=(0.06, 0.965))
     fig.text(0.07, 0.02, caption, fontsize=7.5, color=MUTED)
-    fig.savefig(path, metadata={"Date": None})
-    plt.close(fig)
+    save(fig, path)
 
 
 def side_figure(parts: dict, path: Path, caption: str) -> None:
@@ -139,8 +149,7 @@ def side_figure(parts: dict, path: Path, caption: str) -> None:
         ax.set_title(title)
     legend(fig, loc="upper left", bbox_to_anchor=(0.06, 0.975))
     fig.text(0.07, 0.02, caption, fontsize=7.5, color=MUTED)
-    fig.savefig(path, metadata={"Date": None})
-    plt.close(fig)
+    save(fig, path)
 
 
 def summarise(parts: dict) -> dict:
