@@ -148,7 +148,7 @@ docker compose run --rm score python3 scripts/check_features.py  # 周期ごと�
 LBM は使っていない。役割は [ADR-0008](https://github.com/s-sasaki-earthsea-wizard/fart-lbm-sim/wiki/ADR-0008-Self-Oscillation) のとおり検算に絞り、次の M3b で使う。
 
 ```bash
-docker compose run --rm sim python3 scripts/check_valve.py                          # モデルの確かめ（約 15 秒）
+docker compose run --rm sim python3 scripts/check_valve.py                          # モデルの確かめ（約 20 秒）
 docker compose run --rm sim python3 scripts/run_valve.py configs/m3a_sounds.yaml    # 代表の音
 docker compose run --rm sim python3 scripts/map_sounds.py tone                      # 地図の 1 枚
 docker compose run --rm sim python3 scripts/plot_valve.py outputs/m3a_map outputs/m3a_figures  # 図
