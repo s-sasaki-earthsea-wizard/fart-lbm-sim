@@ -29,6 +29,11 @@ def init_taichi(require_gpu: bool = False, **kwargs) -> str:
     return arch.name
 
 
-def init_taichi_cpu() -> None:
-    """Initialize Taichi on the CPU in double precision, for models without a grid."""
-    ti.init(arch=ti.cpu, default_fp=ti.f64, log_level=ti.WARN)
+def init_taichi_cpu(threads: int | None = None) -> None:
+    """Initialize Taichi on the CPU in double precision, for models without a grid.
+
+    Args:
+        threads: Number of threads, to share the cores with other runs; default: all.
+    """
+    limit = {"cpu_max_num_threads": threads} if threads else {}
+    ti.init(arch=ti.cpu, default_fp=ti.f64, log_level=ti.WARN, **limit)
