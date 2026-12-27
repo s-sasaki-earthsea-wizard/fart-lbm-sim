@@ -1,10 +1,12 @@
 """Milestone 3b: compare the force law of the 0-D valve with the flow solver.
 
-The checks and their limits were set in issue #12 before the flow solver was run.
+The checks and their limits were set in issue #12 before the flow solver was run, except
+N4, which was added after N2 had revealed that the walls swallowed the air they displaced.
 
   N1. Two ways to measure the pressure on parallel faces agree.
   N2. The work per cycle does not depend on the grid.
   N3. The work per cycle repeats.
+  N4. Lips that move without a pressure difference displace the volume that they sweep.
   S1. The flow and the pressures of lips at rest match the 0-D model.
   S2. The work per cycle and the flow of moving lips match the 0-D model.
   S3. Lips that move freely start to vibrate at the pressure of the 0-D model.
@@ -12,7 +14,7 @@ The checks and their limits were set in issue #12 before the flow solver was run
 Usage::
 
     python3 scripts/check_valve_jet.py motions      # first; writes the motions for S2
-    python3 scripts/check_valve_jet.py run CASE...  # still_1_0.5, step_1_0.5, move_A_1, free_2300
+    python3 scripts/check_valve_jet.py run CASE...  # still_1_0.5, move_A_1, free_2300, sweep
     python3 scripts/check_valve_jet.py judge        # last; exits with 1 if a check fails
 
 Cases are independent, so several can run at the same time. ``--dx`` sets the grid.
@@ -50,10 +52,11 @@ SKIPPED, AVERAGED = 3, 12  # cycles of moving lips; single cycles differ by 4%
 REPEATS = (1, 2, 3)  # runs that differ only in the tiny disturbance at the start
 FREE_RAMP_MS, RELEASE_MS, KICK_MM = 5.0, 15.0, 0.1
 FREE_MS = {1700: 120.0, 2300: 120.0, 2800: 300.0}
+SWEEP_HZ = 132.0
 BLOCK_S = 1.6e-6  # signals are averaged over this time before they are saved
 CHECK_INTERVAL = 5000  # steps
 
-LIMIT_FACES, LIMIT_GRID, LIMIT_REPEAT = 0.03, 0.03, 0.03
+LIMIT_FACES, LIMIT_GRID, LIMIT_REPEAT, LIMIT_VOLUME = 0.03, 0.03, 0.03, 0.03
 LIMIT_FLOW, LIMIT_PRESSURE = 0.10, 0.05
 LIMIT_WORK, LIMIT_WAVEFORM = 0.10, 0.05
 LIMIT_PITCH = 0.05
@@ -133,6 +136,12 @@ def still_motion(gap1: float, gap2: float):
     return motion
 
 
+def sweep_motion(dt: float, steps: int) -> LipMotion:
+    """Close and open both edges once, by different amounts, without a pressure difference."""
+    part = 0.5 - 0.5 * np.cos(2.0 * np.pi * SWEEP_HZ * np.arange(steps) * dt)
+    return LipMotion((2.2 - 0.5 * part) * 1e-3, (1.6 - part) * 1e-3, np.zeros(steps))
+
+
 def equilibrium(config: ValveConfig) -> np.ndarray:
     """Return the state in which the lips and the pocket of the 0-D valve come to rest."""
     values = {**vars(config), "damping_ratio": 3.0}
@@ -160,6 +169,8 @@ def run_case(out: Path, case: str, dx: float) -> None:
     if kind in ("still", "step"):
         lips = LipShape(mouth="step" if kind == "step" else "slope")
         jet = ValveJet(config, STILL_MS, lips, still_motion(*(float(v) for v in values)))
+    elif kind == "sweep":
+        jet = ValveJet(config, 1e3 / SWEEP_HZ, LipShape(), sweep_motion)
     elif kind == "move":
         period, motion = periodic_motion(out, values[0])
         jet = ValveJet(config, (SKIPPED + AVERAGED) * period * 1e3, LipShape(), motion)
@@ -295,6 +306,18 @@ def judge_still(out: Path, dx: float, mouth: str, report: Report) -> None:
         worst = float(max(faces))
         text = f"two measures of the pressure on parallel faces: {worst:.1%} apart"
         report.check("N1", worst <= LIMIT_FACES, text, value=worst)
+
+
+def judge_volume(out: Path, dx: float, report: Report) -> None:
+    """Check N4."""
+    data = load(out, "sweep", dx)
+    if data is None:
+        return
+    lengths = lip_lengths()
+    swept = 2.0 * ((lengths[0] + lengths[1]) * data["speed1"] + lengths[2] * data["speed2"])
+    ratio = float((data["inflow"] - data["flow"]) @ swept / (swept @ swept))
+    text = f"moving lips displace {ratio:.3f} of the volume that they sweep"
+    report.check("N4", abs(ratio - 1.0) <= LIMIT_VOLUME, text, value=ratio)
 
 
 def repeats(out: Path, name: str, dx: float) -> list[dict]:
@@ -452,6 +475,7 @@ def judge(out: Path, dx: float) -> bool:
     report = Report()
     judge_still(out, dx, "still", report)
     judge_grid(out, dx, report)
+    judge_volume(out, dx, report)
     judge_moving(out, dx, report)
     judge_free(out, dx, report)
     judge_still(out, dx, "step", report)
