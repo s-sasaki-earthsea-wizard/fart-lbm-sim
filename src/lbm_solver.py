@@ -282,6 +282,21 @@ class JetSolver:
         center = ti.abs(y + 0.5 - 0.5 * self.ny)
         return ti.min(1.0, ti.max(0.0, center + 0.5 - half - extra))
 
+    # Subclasses with other walls override _solid_fraction and the next three.
+    @ti.func
+    def _surface_speed(self, x, speed):
+        """Speed at which the walls move away from the axis in a column."""
+        return speed
+
+    @ti.func
+    def _inlet(self, drho_in):
+        """Density deviation at the inlet."""
+        return drho_in
+
+    @ti.func
+    def _note_wall(self, x, y, half, out, blended):
+        """Called with the populations of a wall cell before and after the wall acts."""
+
     @ti.func
     def _equilibrium(self, drho, ux, uy):
         g = ti.Vector.zero(ti.f32, 9)
@@ -321,7 +336,7 @@ class JetSolver:
                 dst[x, y] = ti.Vector.zero(ti.f32, 9)
             elif x == 0:
                 _, ux, uy = self._moments(src[1, y])
-                dst[x, y] = self._equilibrium(drho_in, ux, uy)
+                dst[x, y] = self._equilibrium(self._inlet(drho_in), ux, uy)
             elif x == self.nx - 1 or y == 0 or y == self.ny - 1:
                 xs, ys = ti.min(x, self.nx - 2), ti.max(1, ti.min(y, self.ny - 2))
                 _, ux, uy = self._moments(src[xs, ys])
@@ -331,7 +346,9 @@ class JetSolver:
                 out = self._collide(x, y, g)
                 if ti.static(self.moving):
                     if x >= self.x0 and x < self.x1:
-                        out = self._blend_wall(x, y, g, out, half, speed)
+                        blended = self._blend_wall(x, y, g, out, half, speed)
+                        self._note_wall(x, y, half, out, blended)
+                        out = blended
                 dst[x, y] = out
 
     @ti.func
@@ -389,7 +406,7 @@ class JetSolver:
             # builds up behind it, and comes to rest far from the slit.
             offset = y + 0.5 - 0.5 * self.ny
             depth = ti.max(0.0, ti.abs(offset) - self.travel)
-            vy = speed * ti.max(0.0, 1.0 - depth / WALL_TAPER)
+            vy = self._surface_speed(x, speed) * ti.max(0.0, 1.0 - depth / WALL_TAPER)
             if offset < 0.0:
                 vy = -vy
             # The weight depends on the viscosity; with the plain fraction, a cell that
