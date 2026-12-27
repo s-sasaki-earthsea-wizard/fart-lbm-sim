@@ -1,0 +1,8 @@
+{
+  "name": "round1",
+  "commit": "a8ae774",
+  "config_sha256": "ee976ed917d61d5953e9ca48445f19afd8ecd00fc156ef3dd51b1c2479634fef",
+  "jitter_below": 0.02352097643724175,
+  "shimmer_below": 0.04102497886039643,
+  "gain": 0.048549283032429405
+}
