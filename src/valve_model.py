@@ -229,7 +229,7 @@ class ValveBatch:
             raise ValueError(f"drive must have {samples + 1} values")
         shape = (len(self.configs), samples, len(RECORDED))
         history = np.zeros(shape, np.float32 if samples * shape[0] > 5e7 else np.float64)
-        self._advance(history, given, self.time, drive is not None)
+        self._advance(history, given, self.time, self.dt, self.every, drive is not None)
         self.time += samples * self.every * self.dt
         result = {name: history[..., k] for k, name in enumerate(RECORDED)}
         return {**result, "dt": self.dt * self.every}
@@ -240,8 +240,15 @@ class ValveBatch:
 
     @ti.kernel
     def _advance(
-        self, history: ti.types.ndarray(), given: ti.types.ndarray(), start: ti.f64, use: ti.i32
+        self,
+        history: ti.types.ndarray(),
+        given: ti.types.ndarray(),
+        start: ti.f64,
+        dt: ti.f64,
+        every: ti.i32,
+        use: ti.i32,
     ):
+        # The step and the interval are arguments: Taichi would compile attributes in.
         for n in range(self.state.shape[0]):
             c, s, spent = self.coefficients[n], self.state[n], self.budget[n]
             for k in range(history.shape[1]):
@@ -251,20 +258,20 @@ class ValveBatch:
                 history[n, k, 2] = c.rest + 2.0 * s[2]
                 history[n, k, 3] = s[4]
                 history[n, k, 4] = s[6]
-                for j in range(self.every):
+                for j in range(every):
                     drive = ti.Vector.zero(ti.f64, 3)  # at the start, middle and end
                     for q in ti.static(range(3)):
-                        part = (j + 0.5 * q) / self.every
-                        t = start + (k + part) * self.every * self.dt
+                        part = (j + 0.5 * q) / every
+                        t = start + (k + part) * every * dt
                         rise = 0.5 - 0.5 * ti.cos(math.pi * ti.min(t / c.ramp, 1.0))
                         level = given[k] + (given[k + 1] - given[k]) * part
                         drive[q] = c.drive * (level if use else rise)
                     a, pa, _ = _rates(c, s, drive[0])
-                    b, pb, _ = _rates(c, s + 0.5 * self.dt * a, drive[1])
-                    d, pd, _ = _rates(c, s + 0.5 * self.dt * b, drive[1])
-                    e, pe, _ = _rates(c, s + self.dt * d, drive[2])
-                    s += self.dt / 6.0 * (a + 2.0 * b + 2.0 * d + e)
-                    spent += self.dt / 6.0 * (pa + 2.0 * pb + 2.0 * pd + pe)
+                    b, pb, _ = _rates(c, s + 0.5 * dt * a, drive[1])
+                    d, pd, _ = _rates(c, s + 0.5 * dt * b, drive[1])
+                    e, pe, _ = _rates(c, s + dt * d, drive[2])
+                    s += dt / 6.0 * (a + 2.0 * b + 2.0 * d + e)
+                    spent += dt / 6.0 * (pa + 2.0 * pb + 2.0 * pd + pe)
             self.state[n], self.budget[n] = s, spent
 
 

@@ -213,6 +213,18 @@ def check_steady_vibration() -> bool:
     return ok & report(max(gaps) < 0.01, text)
 
 
+def check_interval() -> bool:
+    """Check that the recording interval can change between two runs of a batch."""
+    config = ValveConfig(hold_volume=1.0, pressure_pa=6000.0)
+    batch = ValveBatch([config], DT, 64)
+    batch.run(0.3)
+    batch.every = 2
+    changed = batch.run(0.1)
+    kept = ValveBatch([config], DT, 2).run(0.4)["flow"][0, -changed["flow"].shape[1] :]
+    error = np.abs(changed["flow"][0] - kept).max() / kept.max()
+    return report(error < 1e-9, f"changing the recording interval: {error:.1e} apart")
+
+
 def check_constant_pressure() -> bool:
     pressures, tones = np.linspace(500.0, 8000.0, 16), np.linspace(-1000.0, 4000.0, 11)
     configs = [
@@ -241,7 +253,7 @@ def check_gas() -> bool:
 def main() -> int:
     init_taichi_cpu()
     checks = (check_threshold, check_flow, check_steady_vibration, check_constant_pressure)
-    results = [check() for check in (*checks, check_gas)]
+    results = [check() for check in (*checks, check_gas, check_interval)]
     return 0 if all(results) else 1
 
 
