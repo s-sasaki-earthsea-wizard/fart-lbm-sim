@@ -105,6 +105,7 @@ class ValveJet(JetSolver):
         self.extra.from_numpy(extra)
         self.half = ti.field(ti.f32, self.columns)
         self.surface_speed = ti.field(ti.f32, self.columns)
+        self.wall = ti.Vector.field(4, ti.f32, ())  # half gap and speed of both edges
         self.inlet = ti.field(ti.f32, ())
         self.inflow = ti.field(ti.f32, ())
         shape = (len(MEASURES), 2, len(PARTS))  # the second index is the lower or upper lip
@@ -138,7 +139,7 @@ class ValveJet(JetSolver):
             self.steps_done += 1
 
     def _move(self, k: int) -> None:
-        self._place(*(float(v) for v in self.path[:, k]), float(self.drive[k]))
+        self._place(ti.Vector([float(v) for v in self.path[:, k]]), float(self.drive[k]))
 
     def _walls(self) -> tuple[float, float]:
         return 0.0, 0.0  # the shape is in the fields
@@ -192,21 +193,24 @@ class ValveJet(JetSolver):
                 self.force[m, upper, self._part(x)] -= (2 * upper - 1) * gain
 
     @ti.func
-    def _set_walls(self, half1, speed1, half2, speed2, drho_in):
-        self.inlet[None] = drho_in
+    def _shape_walls(self):
+        """Give every column of the lips its gap and speed, and forget the last forces."""
         for m, upper, part in self.force:
             self.force[m, upper, part] = 0.0
-        for j in range(self.columns):
+        for j in self.half:
+            wall = self.wall[None]
             if j < self.second:
-                self.half[j] = half1 + self.extra[j]
-                self.surface_speed[j] = speed1
+                self.half[j] = wall[0] + self.extra[j]
+                self.surface_speed[j] = wall[1]
             else:
-                self.half[j] = half2
-                self.surface_speed[j] = speed2
+                self.half[j] = wall[2]
+                self.surface_speed[j] = wall[3]
 
     @ti.kernel
-    def _place(self, half1: ti.f32, speed1: ti.f32, half2: ti.f32, speed2: ti.f32, drho_in: ti.f32):
-        self._set_walls(half1, speed1, half2, speed2, drho_in)
+    def _place(self, wall: ti.types.vector(4, ti.f32), drho_in: ti.f32):
+        self.wall[None] = wall
+        self.inlet[None] = drho_in
+        self._shape_walls()
 
     @ti.kernel
     def _measure(self, f: ti.template(), t: ti.i32):
@@ -312,23 +316,19 @@ class CoupledJet(ValveJet):
                 push[part] = 0.5 * (self.force[0, 0, part] + self.force[0, 1, part])
             push *= self.force_scale * c.w
             flow = self.inflow[None] * self.velocity_scale * self.dx * c.w
-            rate, _ = lip_rates(c, s, drive, flow, push[0] + push[1], push[2])
-            # The speeds are advanced first, which keeps the energy of a free spring.
-            for i in ti.static((1, 3, 4, 5)):
-                s[i] += self.dt * rate[i]
-            for i in ti.static((0, 2)):
-                s[i + 1] *= free
-                s[i] += self.dt * s[i + 1]
+            rate = lip_rates(c, s, drive, flow, push[0] + push[1], push[2])[0]
+            # The speeds are advanced first, which keeps the energy of a free spring. Lips
+            # that are held start and stay without speed.
+            s += self.dt * rate * ti.Vector([0, free, 0, free, 1, 1, 0])
+            s += self.dt * ti.Vector([s[1], 0.0, s[3], 0.0, 0.0, 0.0, 0.0])
             self.state[None] = s
-        s, c = self.state[None], self.coefficients[None]
-        gap1, gap2 = c.rest + 2.0 * s[0], c.rest + 2.0 * s[2]
-        self.lip_history[k, 0], self.lip_history[k, 1] = gap1, gap2
-        self.lip_history[k, 2] = s[4]
-        cells, step = 0.5 / self.dx, self.dt / self.dx
-        self._set_walls(
-            ti.max(gap1, 0.0) * cells,
-            ti.select(gap1 > 0.0, s[1], 0.0) * step,
-            ti.max(gap2, 0.0) * cells,
-            ti.select(gap2 > 0.0, s[3], 0.0) * step,
-            s[4] / self.pressure_scale,
-        )
+            gap1, gap2 = c.rest + 2.0 * s[0], c.rest + 2.0 * s[2]
+            self.lip_history[k, 0], self.lip_history[k, 1] = gap1, gap2
+            self.lip_history[k, 2] = s[4]
+            self.inlet[None] = s[4] / self.pressure_scale
+            for i in ti.static(range(2)):
+                gap = ti.select(i == 0, gap1, gap2)
+                speed = ti.select(gap > 0.0, s[2 * i + 1], 0.0)
+                self.wall[None][2 * i] = ti.max(gap, 0.0) * 0.5 / self.dx
+                self.wall[None][2 * i + 1] = speed * self.dt / self.dx
+        self._shape_walls()
