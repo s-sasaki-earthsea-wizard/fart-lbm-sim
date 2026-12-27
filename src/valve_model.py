@@ -61,6 +61,7 @@ class ValveConfig:
         wall_damping: Friction of that wall, relative to the critical one.
         feed_inertance: Overrides the mass of the wall, in kg/m^4, if positive.
         feed_resistance: Overrides the friction of the wall, in Pa s/m^3, if positive.
+        viscosity_ratio: Viscosity of the gas relative to air.
     """
 
     pressure_pa: float = 2800.0
@@ -82,6 +83,7 @@ class ValveConfig:
     wall_damping: float = 0.3
     feed_inertance: float = 0.0
     feed_resistance: float = 0.0
+    viscosity_ratio: float = 1.0
 
     def __post_init__(self):
         positive = ("frequency_hz", "mass_per_area", "breadth_mm", "edge1_mm", "edge2_mm")
@@ -120,6 +122,7 @@ class ValveConfig:
             "hold": self.hold_volume,
             "inertance": inertance,
             "resistance": self.feed_resistance or friction,
+            "viscosity": AIR_VISCOSITY * self.viscosity_ratio,
         }
 
 
@@ -134,7 +137,7 @@ def _flow_and_pressure(c, h1, h2, p):
     g1, g2 = ti.max(h1, SMALLEST_GAP), ti.max(h2, SMALLEST_GAP)
     drive = ti.max(p, 0.0)
     a = 0.5 * AIR_DENSITY * (1.0 + ENTRY_LOSS)
-    viscosity = 12.0 * AIR_DENSITY * AIR_VISCOSITY / c.w
+    viscosity = 12.0 * AIR_DENSITY * c.viscosity / c.w
     b1, b2 = viscosity * c.d1 / g1**3, viscosity * c.d2 / g2**3
     narrow = c.w * ti.min(g1, g2)
     b = (b1 + b2) * narrow
@@ -158,11 +161,28 @@ def _contact(c, k, h, v):
 @ti.func
 def _rates(c, s, drive):
     """Return the time derivative of the state and the powers of the energy budget."""
-    x1, v1, x2, v2, p, feed, volume = s[0], s[1], s[2], s[3], s[4], s[5], s[6]
-    h1, h2 = c.rest + 2.0 * x1, c.rest + 2.0 * x2
-    flow, p1, p2 = _flow_and_pressure(c, h1, h2, p)
+    p = s[4]
+    flow, p1, p2 = _flow_and_pressure(c, c.rest + 2.0 * s[0], c.rest + 2.0 * s[2], p)
     air1 = c.w * (c.funnel * p + c.d1 * p1)
     air2 = c.w * c.d2 * p2
+    out, power = lip_rates(c, s, drive, flow, air1, air2)
+    return out, power, flow
+
+
+@ti.func
+def lip_rates(c, s, drive, flow, air1, air2):
+    """Return the rates and the powers for a given flow and given forces of the air.
+
+    Args:
+        c: Coefficients of the valve.
+        s: State of the valve.
+        drive: Pressure of the abdomen.
+        flow: Volume flow out of the pocket.
+        air1: Force of the air on the upstream edge of one lip.
+        air2: Force of the air on the downstream edge of one lip.
+    """
+    x1, v1, x2, v2, p, feed, volume = s[0], s[1], s[2], s[3], s[4], s[5], s[6]
+    h1, h2 = c.rest + 2.0 * x1, c.rest + 2.0 * x2
     touch1, touch2 = _contact(c, c.k1, h1, v1), _contact(c, c.k2, h2, v2)
     pull = c.kc * (x1 - x2)
     out = State(0.0)
@@ -178,7 +198,35 @@ def _rates(c, s, drive):
     power = 2.0 * ti.Vector(
         [air1 * v1 + air2 * v2, c.r1 * v1 * v1 + c.r2 * v2 * v2, -(touch1 * v1 + touch2 * v2)]
     )
-    return out, power, flow
+    return out, power
+
+
+def steady_response(
+    config: ValveConfig, gap1: np.ndarray, gap2: np.ndarray, pressure: np.ndarray
+) -> dict:
+    """Apply the law of the flow and of the pressure on the lips to given gaps.
+
+    Args:
+        config: Dimensions of the slit and viscosity of the gas.
+        gap1: Gap at the upstream edge in m.
+        gap2: Gap at the downstream edge in m.
+        pressure: Pressure upstream of the slit in Pa.
+
+    Returns:
+        The ``flow`` in m^3/s and the mean pressures ``p1`` and ``p2`` on the edges in Pa.
+    """
+    given = np.stack(np.broadcast_arrays(gap1, gap2, pressure), axis=-1).astype(np.float64)
+    result = np.zeros_like(given)
+    values = config.derived()
+    _respond(given, result, Coefficients(**{name: values[name] for name in COEFFICIENTS}))
+    return dict(zip(("flow", "p1", "p2"), result.T))
+
+
+@ti.kernel
+def _respond(given: ti.types.ndarray(), result: ti.types.ndarray(), c: Coefficients):
+    for n in range(given.shape[0]):
+        flow, p1, p2 = _flow_and_pressure(c, given[n, 0], given[n, 1], given[n, 2])
+        result[n, 0], result[n, 1], result[n, 2] = flow, p1, p2
 
 
 @ti.data_oriented
