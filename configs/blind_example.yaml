@@ -1,0 +1,17 @@
+# An example of a blind listening test, to try scripts/prepare_blind_test.py.
+# It is not a test that was or will be used: the config of a real one stays out
+# of the repository until everyone has listened.
+name: blind_example
+seed: 1
+
+base: {frequency_hz: 110}
+
+sounds:
+  - {name: regular, group: model, aperture: {seed: 1}}
+  - {name: regular_low, group: model, aperture: {seed: 2, frequency_hz: 70}}
+  - {name: irregular, group: model, aperture: {seed: 3, period_jitter: 0.2, opening_jitter: 0.3}}
+  - {name: rasp, group: model, aperture: {seed: 4, period_jitter: 0.2, opening_jitter: 0.4}}
+  - {name: heard_before, group: heard, wav: sounds/listening/1_aperture_trial.wav, index: 7}
+  - {name: heard_buzzer, group: heard, wav: sounds/listening/2_aperture_trial2.wav, index: 1}
+
+repeats: [regular]

@@ -50,6 +50,7 @@ services:
       GIT_COMMIT: "${GIT_COMMIT:-unknown}"
     volumes:
       - ./src:/workspace/src:ro
+      - ./configs:/workspace/configs:ro
       - ./scripts:/workspace/scripts:ro
       - ./sounds:/workspace/sounds:ro
       - ./docs:/workspace/docs
