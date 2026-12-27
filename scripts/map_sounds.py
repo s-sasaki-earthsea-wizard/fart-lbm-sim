@@ -30,6 +30,7 @@ CHUNK = 128  # valves whose signals are held in memory at once
 KINDS = ("closed", "leak", "open", "closing")
 LEAST_FLOW = 1e-6  # m^3/s, below which the valve counts as closed
 LEAST_SWING = 0.05  # of the mean flow, below which the valve only leaks
+HOLD_S = 1.0  # for a weak vibration to grow or to die
 SHUT_FLOW, SHUT_SHARE = 0.01, 0.02  # of the largest flow, and of the time
 
 PRESSURES = np.linspace(500.0, 8000.0, 31)
@@ -85,30 +86,69 @@ def sweep(configs: list[ValveConfig]) -> list[dict]:
     return results
 
 
-def hysteresis() -> list[dict]:
-    """Return the pressures at which the sound starts and stops on a slow ramp."""
-    peak, half = 8000.0, 1.5
-    tones = np.linspace(0.0, 3200.0, 9)
+def opening_and_closing(tones: np.ndarray) -> list[dict]:
+    """Return the pressures at which the flow starts and stops on a slow ramp."""
+    peak, half, every = 8000.0, 1.5, 64
     configs = [
         ValveConfig(pressure_pa=peak, closing_pressure_pa=float(c), hold_volume=1.0) for c in tones
     ]
-    every = 16
-    n = round(2.0 * half / (DT * every))
-    drive = 1.0 - np.abs(np.linspace(-1.0, 1.0, n + 1))
+    drive = 1.0 - np.abs(np.linspace(-1.0, 1.0, round(2.0 * half / (DT * every)) + 1))
     signals = ValveBatch(configs, DT, every).run(2.0 * half, drive)
     window = round(0.025 / signals["dt"])
     results = []
-    for tone, flow in zip(tones, signals["flow"]):
+    for flow in signals["flow"]:
         blocks = flow[: len(flow) // window * window].reshape(-1, window)
         level = peak * drive[window // 2 :: window][: len(blocks)]
-        mean = blocks.mean(axis=1)
-        on = (mean > LEAST_FLOW) & (np.ptp(blocks, axis=1) > LEAST_SWING * mean)
-        flowing = mean > LEAST_FLOW
-        row = {"closing_pressure_pa": float(tone)}
-        for name, mask in (("sound", on), ("flow", flowing)):
-            k = np.nonzero(mask)[0]
-            row[f"{name}_starts_pa"] = float(level[k[0]]) if len(k) else None
-            row[f"{name}_stops_pa"] = float(level[k[-1]]) if len(k) else None
+        k = np.nonzero(blocks.mean(axis=1) > LEAST_FLOW)[0]
+        ends = (float(level[k[0]]), float(level[k[-1]])) if len(k) else (None, None)
+        results.append(dict(zip(("flow_starts_pa", "flow_stops_pa"), ends)))
+    return results
+
+
+def hysteresis() -> list[dict]:
+    """Compare valves that start at rest with valves that already vibrate.
+
+    The pressure stands still: on a ramp the vibration lags behind, as it takes
+    time to grow, and the sound would start too late and stop too late. The opening
+    and the closing of the valve are taken from a slow ramp, as a sudden pressure
+    throws the lips open below the pressure that opens them slowly.
+    """
+    tones = np.linspace(-800.0, 2400.0, 9)
+    ramp = opening_and_closing(tones)
+    base = ValveConfig(hold_volume=1.0)
+    loud = [
+        dataclasses.replace(base, pressure_pa=8000.0, closing_pressure_pa=float(c)) for c in tones
+    ]
+    # A weak closing pressure sets every valve vibrating before its own takes over.
+    start = ValveBatch([dataclasses.replace(c, closing_pressure_pa=-800.0) for c in loud], DT, 64)
+    start.run(0.3)
+    shaken = start.state.to_numpy()
+    points = list(itertools.product(range(len(tones)), PRESSURES))
+    configs = [dataclasses.replace(loud[n], pressure_pa=float(p)) for n, p in points]
+    kinds = {}
+    for name in ("rest", "vibration"):
+        batch = ValveBatch(configs, DT, 64)
+        if name == "vibration":
+            state = np.array([shaken[n] for n, _ in points])
+            # Keep the gaps: the rest gap of each valve is another one.
+            shift = 0.5 * np.array([loud[n].derived()["rest"] for n, _ in points])
+            shift -= 0.5 * start.configs[0].derived()["rest"]
+            state[:, [0, 2]] -= shift[:, None]
+            batch.reset(state)
+        steady = np.ones(round(HOLD_S / (DT * 64)) + 1)
+        batch.run(HOLD_S, steady if name == "vibration" else None)
+        batch.every = 8
+        n = round(0.1 / (DT * 8))
+        flows = batch.run(0.1, np.ones(n + 1))["flow"]
+        kinds[name] = [classify(flow)[0] for flow in flows]
+    results = []
+    for n, tone in enumerate(tones):
+        row = {"closing_pressure_pa": float(tone), **ramp[n]}
+        for name, found in kinds.items():
+            mine = found[n * len(PRESSURES) : (n + 1) * len(PRESSURES)]
+            row[f"kinds_from_{name}"] = mine
+            on = [float(p) for p, kind in zip(PRESSURES, mine) if kind in KINDS[2:]]
+            row[f"sound_from_{name}_pa"] = min(on) if on else None
         results.append(row)
     return results
 
@@ -152,7 +192,7 @@ def main() -> int:
     else:
         rows = hysteresis() if args.part == "hysteresis" else one_mass()
         for row in rows:
-            print(args.part, json.dumps(row))
+            print(args.part, {k: v for k, v in row.items() if not k.startswith("kinds")})
     path = args.output / f"{args.part}.json"
     path.write_text(json.dumps({**meta, "rows": rows}, indent=1) + "\n")
     print(f"-> {path} ({time.time() - began:.0f} s)")

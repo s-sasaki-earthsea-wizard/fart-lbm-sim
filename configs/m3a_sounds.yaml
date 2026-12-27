@@ -1,0 +1,14 @@
+# Self-oscillating valve (M3a): sounds of the points marked in docs/m3a/map.svg.
+# The gas runs out, so every sound ends by itself. Nothing is random.
+name: m3a_sounds
+duration_ms: 1500
+base:
+  closing_pressure_pa: 400
+variants:
+  leak: {pressure_pa: 2500}
+  open: {pressure_pa: 4500}
+  closing: {pressure_pa: 7500}
+  # The same push as "closing" against a tighter valve
+  tighter: {pressure_pa: 7500, closing_pressure_pa: 1200}
+  # A third of the gas
+  small_pocket: {pressure_pa: 6500, closing_pressure_pa: 800, pocket_ml: 31.6}
