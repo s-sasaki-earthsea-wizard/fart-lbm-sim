@@ -13,7 +13,8 @@ signals are not rounded off against the background density in single precision.
 
 Moving walls use the partially saturated method (Noble & Torczynski 1998): the
 collision is blended with a bounce-back according to the fraction of the cell
-that is solid, so that a wall can cross the grid without abrupt jumps.
+that is solid, so that a wall can cross the grid without abrupt jumps. Cells that
+are solid as a whole reflect the air with the speed of the wall (Ladd 1994).
 """
 
 import math
@@ -419,6 +420,38 @@ class JetSolver:
             for i in ti.static(range(9)):
                 bounced = g[OPPOSITE[i]] + wall[i] - geq[OPPOSITE[i]]
                 res[i] = (1.0 - weight) * out[i] + weight * bounced
+            if solid >= 1.0:
+                res = self._inside_wall(x, y, g, half, vy)
+        return res
+
+    @ti.func
+    def _covered(self, x, y, half):
+        """Whether a cell next to one of the slit band lies inside a wall."""
+        inside = x >= self.x0 and x < self.x1
+        return inside and (self._solid(x, y) or self._solid_fraction(x, y, half) >= 1.0)
+
+    @ti.func
+    def _inside_wall(self, x, y, g, half, vy):
+        """Populations that leave a cell inside a wall that moves at ``vy``.
+
+        Those bound for the air are reflected by the moving surface. The others only fill
+        the inside with air at rest relative to the wall, for the time when it is uncovered.
+        If they followed from the last ones, density would spread inside the wall, which
+        would then swallow most of the air that it should displace.
+        """
+        into = ti.select(2 * y < self.ny, 4, 2)  # direction from the axis into the wall
+        side = ti.select(2 * y < self.ny, -1, 1)
+        drho = 0.0
+        if not self._covered(x, y - side, half):
+            drho = 9.0 * g[into] - 3.0 * side * vy
+        res = ti.Vector.zero(ti.f32, 9)
+        for i in ti.static(range(9)):
+            push = 3.0 * W[i] * (1.0 + drho) * C[i][1] * vy
+            if self._covered(x + C[i][0], y + C[i][1], half):
+                res[i] = W[i] * drho + push
+            else:
+                res[i] = g[OPPOSITE[i]] + 2.0 * push
+        res[0] = W[0] * drho
         return res
 
     @ti.kernel
