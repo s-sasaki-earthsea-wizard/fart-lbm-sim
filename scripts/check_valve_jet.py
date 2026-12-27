@@ -336,7 +336,7 @@ def judge_grid(out: Path, dx: float, report: Report) -> None:
         works = [mean_work(r) for r in repeats(out, name, dx)]
         if len(works) < len(REPEATS):
             continue
-        spread = float(np.ptp(works) / np.mean(works))
+        spread = float(np.ptp(works) / abs(np.mean(works)))
         text = f"work of motion {name} in {len(works)} runs: {spread:.1%} apart"
         report.check(f"N3 {name}", spread <= LIMIT_REPEAT, text, works=works)
         finer = [mean_work(r) for r in repeats(out, name, dx / 2.0)]
